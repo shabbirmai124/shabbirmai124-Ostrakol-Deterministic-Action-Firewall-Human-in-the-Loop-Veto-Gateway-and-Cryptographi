@@ -284,7 +284,7 @@ export function ColophonChainView({
                         <div style={{ color: 'var(--text-muted)' }}>prev: {entry.prevHash.slice(0, 14)}…</div>
                       </td>
                       <td>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-secondary)' }}>
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
                           {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                           {entry.signature ? 'Ed25519' : 'SHA-256'}
                         </span>

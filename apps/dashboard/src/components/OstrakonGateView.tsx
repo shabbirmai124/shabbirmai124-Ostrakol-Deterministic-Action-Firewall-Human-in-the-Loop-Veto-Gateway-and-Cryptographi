@@ -44,7 +44,7 @@ const TOOL_PRESETS: Array<{
   },
   {
     id: 'sql-veto',
-    label: 'SQL DROP TABLE (Veto)',
+    label: 'SQL DROP TABLE (Pause)',
     tool: 'sql.query',
     agentId: 'autonomous-dba-agent',
     args: { database: 'prod_core', query: 'DROP TABLE legacy_sessions;' },

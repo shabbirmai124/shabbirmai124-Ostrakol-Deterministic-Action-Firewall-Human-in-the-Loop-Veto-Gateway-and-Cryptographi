@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import os from 'node:os';
-import { createEvaluationState, evaluatePolicy, parsePolicyYaml } from '@ostrakol/policy-engine';
+import { createEvaluationState, evaluatePolicy, parsePolicyYaml } from '../packages/policy-engine/dist/index.js';
 
 const policy = parsePolicyYaml(await readFile(new URL('../policies/default.yaml', import.meta.url), 'utf8'));
 const scenarios = [

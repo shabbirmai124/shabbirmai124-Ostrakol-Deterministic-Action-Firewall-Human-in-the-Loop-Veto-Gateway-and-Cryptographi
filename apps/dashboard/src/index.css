@@ -268,8 +268,17 @@ pre,
 .main-content {
   width: 100%;
   max-width: 1200px;
+  min-width: 0;
   margin: 0 auto;
   padding: 28px 32px 48px;
+}
+
+.main-content > * {
+  min-width: 0;
+}
+
+.main-content > div > * {
+  min-width: 0;
 }
 
 .page-header {
@@ -363,6 +372,7 @@ pre,
 
 /* Panels & Surfaces */
 .panel {
+  min-width: 0;
   background: var(--bg-canvas);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -370,6 +380,7 @@ pre,
 }
 
 .panel-subtle {
+  min-width: 0;
   background: var(--bg-subtle);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
@@ -588,6 +599,9 @@ pre,
 
 /* Tables */
 .table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
@@ -886,9 +900,11 @@ table.data-table tbody tr:hover td {
   .sidebar {
     position: static;
     width: 100%;
+    max-width: 100%;
     border-right: none;
     border-bottom: 1px solid var(--border-subtle);
     padding: 12px 16px;
+    overflow: hidden;
   }
 
   .sidebar-brand {
@@ -898,12 +914,16 @@ table.data-table tbody tr:hover td {
 
   .sidebar-nav {
     flex-direction: row;
+    width: 100%;
+    max-width: 100%;
     overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
     gap: 6px;
   }
 
   .nav-item {
     width: auto;
+    flex-shrink: 0;
   }
 
   .sidebar-footer {
@@ -912,18 +932,35 @@ table.data-table tbody tr:hover td {
 
   .workspace-shell {
     flex-direction: column;
+    width: 100%;
+    max-width: 100%;
+    overflow-x: clip;
   }
 
   .workspace-main {
     margin-left: 0;
+    width: 100%;
+    max-width: 100%;
   }
 
   .topbar {
     padding: 12px 16px;
+    gap: 12px;
   }
 
   .main-content {
-    padding: 20px 16px 36px;
+    padding: 18px 14px 32px;
+  }
+
+  .front-hero {
+    padding: 20px 18px;
+    gap: 18px;
+  }
+
+  .panel,
+  .panel-subtle,
+  .shard-card {
+    padding: 16px;
   }
 
   .kpi-grid {

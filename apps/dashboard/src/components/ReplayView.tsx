@@ -205,18 +205,20 @@ export function ReplayView({
                           {item.tool}
                         </td>
                         <td>
-                          <span className={decisionTagClass(item.originalDecision)}>
-                            {item.originalDecision.toUpperCase()}
-                          </span>
-                          <span style={{ margin: '0 6px', color: 'var(--text-muted)' }}>→</span>
-                          <span className={decisionTagClass(item.replayedDecision)}>
-                            {item.replayedDecision.toUpperCase()}
-                          </span>
-                          {item.drifted && (
-                            <span className="state-tag state-solid" style={{ marginLeft: 8 }}>
-                              DRIFT
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, whiteSpace: 'nowrap' }}>
+                            <span className={decisionTagClass(item.originalDecision)}>
+                              {item.originalDecision.toUpperCase()}
                             </span>
-                          )}
+                            <span style={{ color: 'var(--text-muted)' }}>→</span>
+                            <span className={decisionTagClass(item.replayedDecision)}>
+                              {item.replayedDecision.toUpperCase()}
+                            </span>
+                            {item.drifted && (
+                              <span className="state-tag state-solid">
+                                DRIFT
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="mono" style={{ fontSize: 12 }}>
                           {item.replayedRuleId ?? 'default_action'}

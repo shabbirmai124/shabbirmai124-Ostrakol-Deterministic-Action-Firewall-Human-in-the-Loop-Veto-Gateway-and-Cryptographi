@@ -30,6 +30,60 @@ Core capabilities:
 - Simulated red-team scenarios that never execute real payments or customer systems.
 - PostgreSQL append-only audit trigger/role restrictions and external anchoring documentation.
 
+## Console walkthrough & verified screenshots
+
+The integrated monochrome Operations Console (`apps/dashboard` served by `@ostrakol/server`) provides real-time WebSocket and HTTP-polled governance across four workspaces. Every screenshot below was captured directly against the live running server during automated Chromium end-to-end verification.
+
+### 1. Ostrakon Gate Overview & Architectural Blueprint
+The front workspace opens with the Ostrakon Gate hero, live policy signature metadata, real-time adjudication counters (`Awaiting Verdict`, `Approved`, `Vetoed`, `Timed Out`), and WebSocket telemetry.
+
+![Ostrakon Gate Hero and Overview](docs/screenshots/01-gate-hero-overview.png)
+
+### 2. Live Firewall Proposal Sandbox (`POST /api/gate/propose`)
+Operators and evaluators can submit custom or preset tool calls (`stripe.refund`, `sql.query`, `fs.readFile`, `metrics.read`) directly through the deterministic policy engine. In this view, attempting to read `services/checkout/.env.production` immediately triggers `VETO` under `veto-secret-exfiltration` (`CRITICAL`) and appends the blocked proposal to the audit ledger.
+
+![Live Firewall Proposal Sandbox Veto](docs/screenshots/02-firewall-sandbox-veto.png)
+
+### 3. Human-in-the-Loop Pause Gate & Fail-Closed Countdown
+High-risk actions exceeding autonomous thresholds (such as a `$2,450` `stripe.refund`) pause execution mid-flight and materialize as a live Ostrakon shard with canonical JSON arguments, a SHA-256 argument digest, matched rule conditions, and a fail-closed countdown timer that auto-vetoes on expiry.
+
+![Ostrakon Paused Shard Awaiting Decision](docs/screenshots/03-ostrakon-paused-shard.png)
+
+### 4. Adjudication History, Status Filters & Payload Inspector
+Every human verdict (`APPROVED`, `VETOED`) and fail-closed timeout (`TIMED_OUT`) is persisted with reviewer identity, rationale, timestamps, and expandable canonical arguments. Operators can filter history via segmented controls (`All`, `Approved`, `Vetoed`, `Timed Out`) and expand any row to inspect the hashed arguments.
+
+![Adjudication History and Expanded Shard Details](docs/screenshots/04-adjudication-history.png)
+
+### 5. Colophon Append-Only SHA-256 Audit Chain
+The **Colophon Chain** view exposes live chain integrity metrics (`Chain Entries`, `Ed25519 Signatures`, `Merkle Seals`, `INTACT` status), event-type filtering, hash/tool search, and expandable entries displaying `entryHash`, `prevHash`, and full structured payloads, plus one-click **Export Proof JSON**.
+
+![Colophon Append-Only SHA-256 Audit Chain](docs/screenshots/05-colophon-audit-chain.png)
+
+### 6. Archival Merkle Colophon Seal (`colophon.sealed`)
+Operators can seal the ledger at any checkpoint via **Seal Colophon Emblem**, generating a deterministic Merkle root across sequence ranges and displaying the signed/hashed archival Colophon Seal modal.
+
+![Archival Colophon Merkle Seal Modal](docs/screenshots/06-colophon-merkle-seal.png)
+
+### 7. Non-Destructive 1-Byte Tamper Detection Proof
+Clicking **Test 1-Byte Tamper Proof** clones the live ledger in memory, mutates one field, and runs `verifyColophonEntries` to prove that `HASH_MISMATCH` forgery detection immediately pinpoints the corrupted sequence number (`expected` vs `actual` SHA-256) without modifying the live `colophon.jsonl`.
+
+![Non-Destructive 1-Byte Tamper Detection](docs/screenshots/07-colophon-tamper-proof.png)
+
+### 8. Deterministic Policy Replay Studio (`strict.yaml` vs `default.yaml`)
+Before promoting stricter policies, teams can load `strict.yaml` (or edit YAML directly) and run a side-effect-free replay across historical Colophon calls, surfacing exact decision transitions (`ALLOW → PAUSE`, `DRIFT` badges), matched rules, and drift totals.
+
+![Policy Replay Studio Diff Report](docs/screenshots/08-policy-replay-studio.png)
+
+### 9. Active Policy Ruleset & SDK / MCP / CLI Reference
+The **Rules & SDK** workspace summarizes the active policy (`ostrakol-default`, rule breakdown, fallback action, timeout guard), allows expanding any compiled rule's full JSON matcher definition, and provides copy-ready TypeScript `@ostrakol/sdk` and `ostrakol mcp-proxy` CLI snippets.
+
+![Active Policy Ruleset and SDK Quickstart](docs/screenshots/09-rules-sdk-reference.png)
+
+### 10. Responsive Mobile Adjudication Console (`430×932`)
+All console workspaces adapt cleanly to narrow mobile viewports with horizontal tab navigation, stacked KPI cells, responsive hero framing, and zero horizontal overflow (`scrollWidth === innerWidth`).
+
+![Responsive Mobile View of Ostrakon Gate](docs/screenshots/10-mobile-responsive-gate.png)
+
 ### Architecture diagram
 
 The diagram distinguishes the independently runnable local toolkit from the Compose deployment. Both paths use the deterministic policy engine, but their persistence and integration boundaries differ.
@@ -394,20 +448,14 @@ The repository includes a working local toolkit, PostgreSQL gateway, Python SDK/
 
 Verified on 2026-12-18:
 
-- `npm ci` — passed with 69 packages installed and 0 reported npm vulnerabilities.
-- `npm run typecheck` — passed across the workspace.
-- `npm run build` — passed for all TypeScript packages and both web applications.
-- `npm test` — 26 Node tests passed, including adversarial gateway utility and budget-estimate tests.
-- `npm audit --omit=dev --audit-level=high` — 0 vulnerabilities found.
-- Python `uv sync --locked` — passed.
-- Python Ruff — passed.
-- Python mypy strict — passed for 5 source files.
-- Python Bandit — passed.
-- Python pytest — 22 tests passed.
-- Python `pip-audit` — no known vulnerabilities in published dependencies; all three in-workspace packages were correctly excluded because they are not published on PyPI.
-- `npm run benchmark:policy` — allow 165,230 eval/s, pause 135,266 eval/s, and veto 215,061 eval/s on Node.js 26.13.1.
+- `npm run typecheck` — passed across all monorepo workspaces.
+- `npm run build` — passed for all TypeScript packages (`@ostrakol/policy-engine`, `@ostrakol/colophon`, `@ostrakol/audit-chain`, `@ostrakol/contracts`, `@ostrakol/sdk`, `@ostrakol/server`, `ostrakol`) and applications (`@ostrakol/gateway`, `@ostrakol/web`, `@ostrakol/dashboard`).
+- `npm test` — 26/26 Node tests passed across packages and `@ostrakol/gateway`, including adversarial utility, Luhn redaction, integer micro-unit budget, replay drift, adapter, and HTTP gate server tests.
+- `npm run demo` & `node packages/cli/dist/bin.js verify` — completed end-to-end with 0 cryptographic anomalies across 178 chained Colophon entries.
+- `npm run benchmark:policy` — measured single-process policy evaluation on Node.js `v22.24.0` (`linux x64`): `allow` **100,545 eval/s**, `pause` **76,345 eval/s**, `veto` **98,966 eval/s**.
+- Automated Playwright Chromium (`155.0.8059.12`) E2E walkthrough against live `http://127.0.0.1:8080` — verified hero banner rendering, WebSocket `Live · WebSocket` stream, sandbox `VETO` evaluation, live agent `PAUSE` -> `APPROVED` & `VETOED` adjudications, expanded Colophon chain inspection, Merkle Seal creation, 1-byte tamper detection, `strict.yaml` replay diff, expanded policy rule inspector, mobile responsiveness (`430×932` with `scrollWidth === 430`), 0 console/page errors, and 0 failed HTTP responses; captured all 10 screenshots in `docs/screenshots/`.
 
-Docker daemon/Compose and Playwright verification were not completed in this environment. They remain an explicit deployment prerequisite and must not be inferred from source-level checks.
+Docker daemon/Compose stack tests and Python `uv` checks were not executed in this Node-first runtime and remain separate environment-gated prerequisites.
 
 ### Repository guide
 
