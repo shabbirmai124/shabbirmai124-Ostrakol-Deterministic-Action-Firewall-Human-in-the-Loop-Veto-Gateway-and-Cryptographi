@@ -1,0 +1,21 @@
+{
+  "name": "@ostrakol/gateway",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "start": "node dist/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@ostrakol/policy-engine": "*",
+    "pg": "^8.16.3"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/pg": "^8.15.5",
+    "typescript": "^7.1.0"
+  }
+}

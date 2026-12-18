@@ -1,0 +1,12 @@
+[project]
+name = "ostrakol-sdk"
+version = "1.0.0"
+requires-python = ">=3.14"
+description = "Fail-closed Python integration SDK for Ostrakol."
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["ostrakol_sdk"]

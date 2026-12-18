@@ -1,0 +1,32 @@
+{
+  "name": "@ostrakol/sdk",
+  "version": "0.1.0",
+  "description": "Ostrakol SDK — Ostrakon human-in-the-loop veto gates, Colophon SHA-256 audit chains, and AI agent adapters.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./adapters": {
+      "types": "./dist/adapters.d.ts",
+      "import": "./dist/adapters.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@ostrakol/colophon": "*",
+    "@ostrakol/policy-engine": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "^7.1.0"
+  },
+  "license": "MIT"
+}

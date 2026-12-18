@@ -1,0 +1,32 @@
+[project]
+name = "ostrakol-python-workspace"
+version = "1.0.0"
+requires-python = ">=3.14"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=9.0,<10", "ruff>=0.14,<0.15", "mypy>=1.19,<2", "bandit>=1.9,<2", "pip-audit>=2.10,<3"]
+
+[tool.uv.workspace]
+members = ["ostrakol_sdk", "ostrakol_inspector", "demo_agent"]
+
+[tool.pytest.ini_options]
+testpaths = ["ostrakol_sdk/tests", "ostrakol_inspector/tests", "demo_agent/tests"]
+
+[tool.ruff]
+target-version = "py314"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "S"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**/*.py" = ["S101"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+packages = ["ostrakol_sdk", "ostrakol_inspector"]
+
+[tool.bandit]
+exclude_dirs = ["tests"]

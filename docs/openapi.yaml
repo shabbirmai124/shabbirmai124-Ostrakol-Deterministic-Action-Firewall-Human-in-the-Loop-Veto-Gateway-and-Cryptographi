@@ -1,0 +1,255 @@
+openapi: 3.1.0
+info:
+  title: Ostrakol Gateway API
+  version: 1.0.0
+  description: >-
+    Current V1 HTTP contract. State-changing agent/reviewer calls require
+    Idempotency-Key where specified. Agent interception also requires a
+    timestamp and HMAC over the canonical JSON request body.
+servers:
+  - url: http://127.0.0.1:4320
+    description: Local container deployment; use TLS termination before remote exposure.
+security: []
+paths:
+  /health:
+    get:
+      summary: Check gateway and database health
+      responses:
+        '200': { description: Healthy }
+        '503': { description: Database unavailable }
+  /v1/sessions:
+    post:
+      summary: Create a budgeted agent session
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [agentName, maxBudgetMicros]
+              properties:
+                agentName: { type: string, maxLength: 128 }
+                maxBudgetMicros: { type: integer, minimum: 0 }
+      responses:
+        '201': { description: Session created }
+        '400': { description: Invalid session }
+        '401': { description: Missing or invalid agent/admin credential }
+  /v1/sessions/{sessionId}/halt:
+    post:
+      summary: Halt an active session and reject its pending actions
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/sessionId'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties: { reason: { type: string, maxLength: 1000 } }
+      responses:
+        '200': { description: Session halted }
+        '401': { description: Missing or invalid reviewer/admin credential }
+        '409': { description: Session is not active }
+  /v1/intercept:
+    post:
+      summary: Evaluate and record an agent tool call
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string, maxLength: 256 }
+        - in: header
+          name: X-Trace-Id
+          required: true
+          schema: { type: string, maxLength: 128 }
+        - in: header
+          name: X-Ostrakol-Timestamp
+          required: true
+          description: Unix epoch milliseconds; request is rejected outside a 60 second window.
+          schema: { type: string }
+        - in: header
+          name: X-Ostrakol-Signature
+          required: true
+          description: Lowercase hex HMAC-SHA256 of timestamp, dot, and canonical request JSON.
+          schema: { type: string, pattern: '^[a-f0-9]{64}$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [sessionId, toolName, args]
+              properties:
+                sessionId: { type: string, format: uuid }
+                toolName: { type: string, maxLength: 256 }
+                args: { type: object }
+                estimatedCostMicros: { type: integer, minimum: 0 }
+      responses:
+        '200': { description: Approved, denied, or modified decision; pending actions wait for reviewer resolution }
+        '400': { description: Invalid request or cost }
+        '401': { description: Missing, stale, or invalid signed agent credential }
+        '403': { description: Session missing or owned by another agent }
+        '408': { description: Approval rejected or timed out }
+        '409': { description: Halted session or idempotency conflict }
+        '503': { description: Policy unavailable; action is not executed }
+  /v1/approvals:
+    get:
+      summary: List pending actions for review
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Pending actions, oldest first }
+        '401': { description: Missing or invalid reviewer/admin credential }
+  /v1/approvals/{actionId}/resolve:
+    post:
+      summary: Approve, modify, or reject a pending action
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/actionId'
+        - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action: { type: string, enum: [approve, modify, reject] }
+                args: { type: object, description: Required for modify }
+                note: { type: string, maxLength: 2000, description: Required for modify }
+      responses:
+        '200': { description: Resolution recorded }
+        '400': { description: Invalid resolution or missing idempotency key }
+        '401': { description: Missing or invalid reviewer/admin credential }
+        '409': { description: Illegal transition or conflicting idempotency key }
+  /v1/approvals/{actionId}/status:
+    post:
+      summary: Report execution outcome for an approved action
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - $ref: '#/components/parameters/actionId'
+        - $ref: '#/components/parameters/idempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties: { status: { type: string, enum: [EXECUTED, FAILED] } }
+      responses:
+        '200': { description: Status recorded }
+        '401': { description: Missing or invalid agent credential }
+        '409': { description: Illegal transition or conflicting idempotency key }
+  /v1/actions:
+    get:
+      summary: List action history and summary metrics
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: limit
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - in: query
+          name: offset
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        '200': { description: Paginated actions and aggregate counts }
+        '401': { description: Missing or invalid reviewer/admin credential }
+  /v1/policies/active:
+    get:
+      summary: Read the active policy
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: Active YAML policy and digest }
+        '401': { description: Missing or invalid reviewer/admin credential }
+    put:
+      summary: Validate and publish a new immutable policy version
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [yaml]
+              properties: { yaml: { type: string, maxLength: 200000 } }
+      responses:
+        '201': { description: Policy published }
+        '400': { description: Invalid policy }
+        '401': { description: Missing or invalid administrator credential }
+  /v1/replay:
+    post:
+      summary: Compare a draft policy with recent recorded actions without mutation
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [yaml]
+              properties: { yaml: { type: string, maxLength: 200000 } }
+      responses:
+        '200': { description: Replay summary and changed verdicts }
+        '400': { description: Invalid draft policy }
+        '401': { description: Missing or invalid reviewer/admin credential }
+  /v1/audit/verify:
+    get:
+      summary: Verify the stored audit hash chain
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - in: query
+          name: demo
+          description: Setting demo=1 enables unauthenticated verification for local demonstrations.
+          schema: { type: string, enum: ['1'] }
+      responses:
+        '200': { description: Chain validity and checked count }
+        '401': { description: Authentication required outside demo mode }
+  /v1/stream:
+    get:
+      summary: Subscribe to reviewer events via Server-Sent Events
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: text/event-stream with keepalive comments }
+        '401': { description: Missing or invalid reviewer/admin credential }
+  /v1/demo/attack:
+    post:
+      summary: Run an isolated simulated scenario
+      description: Rate limited per source and never invokes a real downstream tool.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [scenario]
+              properties:
+                scenario: { type: string, enum: [destructive_sql, pii_exfiltration, ssrf_probe, unauthorized_refund] }
+      responses:
+        '200': { description: Simulated decision }
+        '400': { description: Unknown scenario }
+        '429': { description: Per-source demo limit reached }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Credential selected from the role-specific server-side key map.
+  parameters:
+    sessionId:
+      in: path
+      name: sessionId
+      required: true
+      schema: { type: string, format: uuid }
+    actionId:
+      in: path
+      name: actionId
+      required: true
+      schema: { type: string, format: uuid }
+    idempotencyKey:
+      in: header
+      name: Idempotency-Key
+      required: true
+      schema: { type: string, maxLength: 256 }

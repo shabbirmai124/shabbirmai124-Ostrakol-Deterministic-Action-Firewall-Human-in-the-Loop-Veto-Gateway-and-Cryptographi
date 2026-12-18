@@ -1,0 +1,27 @@
+{
+  "name": "@ostrakol/colophon",
+  "version": "0.1.0",
+  "description": "SHA-256 hash-chained archival audit ledger, Merkle seal generator, and Ed25519 verifier for Ostrakol.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@ostrakol/policy-engine": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "^7.1.0"
+  },
+  "license": "MIT"
+}

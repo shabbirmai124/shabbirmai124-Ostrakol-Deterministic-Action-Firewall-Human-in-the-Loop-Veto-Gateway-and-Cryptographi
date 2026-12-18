@@ -1,28 +1,13 @@
-# Firebase build and deployment files
-/firebase-debug.log
-/firebase-debug.*.log
-.firebaserc
-
-# Firebase Hosting
-/firebase.json
-*.cache
-hosting/.cache
-
-# Firebase Functions
-/functions/node_modules/
-/functions/.env
-/functions/package-lock.json
-
-# Firebase Emulators
-/firebase-*.zip
-/.firebase/
-/emulator-ui/
-
-# Logs
-*.log
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-
-# Environment files (local configs)
-/.env.*
+node_modules/
+**/.venv/
+.venv/
+.uv-cache/
+dist/
+build/
+.ostrakol/keys/*.key.pem
+.ostrakol/ostrakol.db*
+*.tsbuildinfo
+.DS_Store
+Thumbs.db
+.env
+.env.*

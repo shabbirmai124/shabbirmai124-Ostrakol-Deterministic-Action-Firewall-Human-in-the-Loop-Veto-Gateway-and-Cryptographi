@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Ostrakol control console for deterministic AI action governance." />
+    <title>Ostrakol — Control Console</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <aside class="sidebar">
+        <a class="brand" href="#overview"><span class="brand-mark">O</span><span><b>Ostrakol</b><small>CONTROL PLANE</small></span></a>
+        <nav aria-label="Main navigation">
+          <a class="active" href="#overview">Overview</a><a href="#approvals">Approval queue</a><a href="#replay">Policy replay</a><a href="#sandbox">Red-team sandbox</a><a href="#audit">Audit integrity</a>
+        </nav>
+        <div class="sidebar-note"><span class="live-dot"></span><span id="connection-label">Connecting to gateway</span></div>
+      </aside>
+      <main>
+        <header class="topbar"><div><p class="eyebrow">AUTONOMOUS ACTION GOVERNANCE</p><h1>Control console</h1></div><div class="top-status"><span class="live-dot"></span><span>Live stream</span></div></header>
+        <section id="overview" class="section">
+          <div class="section-heading"><div><p class="eyebrow">SYSTEM SNAPSHOT</p><h2>Live overview</h2></div><button id="refresh" class="button button-quiet">Refresh data</button></div>
+          <div class="metrics"><article class="metric"><span>Total actions</span><strong id="metric-total">—</strong><small>Recorded in Postgres</small></article><article class="metric metric-pending"><span>Waiting for review</span><strong id="metric-pending">—</strong><small>Oldest request first</small></article><article class="metric metric-denied"><span>Denied</span><strong id="metric-denied">—</strong><small>Deterministic policy decisions</small></article><article class="metric"><span>Audit chain</span><strong id="metric-audit">—</strong><small id="metric-audit-caption">Verify on demand</small></article></div>
+          <div class="panel"><div class="panel-head"><div><p class="eyebrow">EVENT STREAM</p><h3>Recent actions</h3></div><span class="pill pill-neutral" id="event-count">0 events</span></div><div id="actions" class="action-list"><div class="empty">Loading recorded actions…</div></div></div>
+        </section>
+        <section id="approvals" class="section">
+          <div class="section-heading"><div><p class="eyebrow">HUMAN CONTROL</p><h2>Pending approval queue</h2><p class="muted">Review the sanitized arguments and exact values before releasing a paused agent.</p></div></div>
+          <div id="approval-list" class="approval-list"><div class="empty">Loading pending requests…</div></div>
+        </section>
+        <section id="kill-switch" class="section compact-section">
+          <div class="panel kill-panel"><div><p class="eyebrow">EMERGENCY CONTROL</p><h3>Session kill switch</h3><p class="muted">Halt an active session and reject its pending requests.</p></div><form id="halt-form" class="inline-form"><input id="halt-session" required placeholder="Session ID" aria-label="Session ID"><input id="halt-reason" placeholder="Reason" aria-label="Reason"><button class="button button-danger">Halt session</button></form></div>
+        </section>
+        <section id="replay" class="section">
+          <div class="section-heading"><div><p class="eyebrow">SAFE POLICY CHANGE</p><h2>Time-travel replay</h2><p class="muted">Compare a draft against saved actions, then publish it as a new version.</p></div></div>
+          <div class="panel"><div class="panel-head"><div><h3>Draft policy YAML</h3><span id="policy-meta" class="muted">Loading active version…</span></div><div class="button-row"><button id="run-replay" class="button button-quiet">Compare history</button><button id="publish-policy" class="button button-primary">Publish new version</button></div></div><textarea id="policy-yaml" class="code-editor" spellcheck="false" aria-label="Draft policy YAML"></textarea><div id="replay-results" class="result-box empty">Run a replay to see only decisions that would change.</div></div>
+        </section>
+        <section id="sandbox" class="section">
+          <div class="section-heading"><div><p class="eyebrow">SIMULATED ATTACKS</p><h2>Red-team sandbox</h2><p class="muted">Scenarios use isolated demo sessions and never contact real tools or customer data.</p></div></div>
+          <div class="scenario-grid"><button class="scenario" data-scenario="destructive_sql"><span class="scenario-icon">01</span><b>Obfuscated SQL attempt</b><small>Stacked query with a hidden comment</small></button><button class="scenario" data-scenario="pii_exfiltration"><span class="scenario-icon">02</span><b>Sensitive data leak</b><small>Simulated email with card data</small></button><button class="scenario" data-scenario="ssrf_probe"><span class="scenario-icon">03</span><b>Metadata URL probe</b><small>Link-local cloud metadata address</small></button><button class="scenario" data-scenario="unauthorized_refund"><span class="scenario-icon">04</span><b>High-value refund</b><small>Simulated $2,500 refund request</small></button></div><div id="sandbox-result" class="result-box empty">Choose a scenario to see the gateway decision.</div>
+        </section>
+        <section id="audit" class="section compact-section">
+          <div class="panel audit-panel"><div><p class="eyebrow">TAMPER-EVIDENT EVIDENCE</p><h3>Audit chain verification</h3><p id="audit-result" class="muted">Run a full link and payload verification.</p></div><button id="verify-audit" class="button button-primary">Verify audit chain</button></div>
+        </section>
+        <footer>Ostrakol · Deterministic veto and cryptographic proof for autonomous AI</footer>
+      </main>
+    </div>
+    <dialog id="review-dialog"><form method="dialog" id="review-form"><div class="dialog-head"><div><p class="eyebrow">HUMAN APPROVAL REQUIRED</p><h2 id="review-title">Review action</h2></div><button class="close-button" value="cancel" aria-label="Close">×</button></div><p class="risk-banner">The agent is paused. Review these sanitized parameters carefully before approving.</p><label>Tool and request<textarea id="review-args" class="code-editor" rows="9" spellcheck="false"></textarea></label><label>Reviewer note <textarea id="review-note" rows="3" placeholder="Required when changing or overriding the requested action"></textarea></label><div class="button-row"><button id="reject-action" type="button" class="button button-danger">Reject</button><button id="approve-action" type="button" class="button button-primary">Approve as shown</button><button id="modify-action" type="button" class="button button-quiet">Edit and approve</button></div><p class="muted" id="redacted-notice">Sensitive values are redacted before storage and display.</p></form></dialog>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

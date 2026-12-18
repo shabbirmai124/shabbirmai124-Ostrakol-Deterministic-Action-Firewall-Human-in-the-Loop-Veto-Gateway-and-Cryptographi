@@ -1,0 +1,33 @@
+{
+  "name": "ostrakol",
+  "version": "0.1.0",
+  "description": "Ostrakol CLI — Deterministic veto and cryptographic proof for autonomous AI.",
+  "type": "module",
+  "bin": {
+    "ostrakol": "./dist/bin.js"
+  },
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@ostrakol/colophon": "*",
+    "@ostrakol/policy-engine": "*",
+    "@ostrakol/sdk": "*",
+    "@ostrakol/server": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "^7.1.0"
+  },
+  "license": "MIT"
+}

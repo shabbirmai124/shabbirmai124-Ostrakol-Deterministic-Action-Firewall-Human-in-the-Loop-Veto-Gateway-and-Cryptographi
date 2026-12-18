@@ -1,0 +1,31 @@
+{
+  "name": "@ostrakol/server",
+  "version": "0.1.0",
+  "description": "Ostrakon Human-in-the-Loop Gate HTTP/WebSocket server and Control Plane API.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@ostrakol/colophon": "*",
+    "@ostrakol/policy-engine": "*",
+    "@ostrakol/sdk": "*",
+    "ws": "^8.19.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "@types/ws": "^8.18.1",
+    "typescript": "^7.1.0"
+  },
+  "license": "MIT"
+}
