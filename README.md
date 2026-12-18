@@ -307,3 +307,161 @@ Docker daemon/Compose and Playwright verification were not completed in this env
 | `docs/openapi.yaml` | HTTP API contract |
 | `docs/THREAT_MODEL.md` | Attack surfaces and mitigations |
 | `docs/INCIDENT_RUNBOOK.md` | Operational incident procedures |
+
+## Detailed operator and developer guide
+
+This section explains how the pieces fit together and how to operate the repository. It describes the implementation currently checked in, not a guarantee of production readiness. Read [SPEC.md](SPEC.md) for normative V1 contracts and [PROGRESS.md](PROGRESS.md) for checks actually run and environment-specific gaps.
+
+### Request flow and trust boundaries
+
+An agent integration should treat Ostrakol as a decision and evidence service, not as the executor of arbitrary tools:
+
+1. **Create a session.** The client authenticates as an agent and requests a session with an integer `maxBudgetMicros`. The gateway binds the session to that agent key identity.
+2. **Propose one action.** The client sends `sessionId`, `toolName`, and JSON-object `args`. Interception also requires `Idempotency-Key`, `X-Trace-Id`, `X-Ostrakol-Timestamp`, and `X-Ostrakol-Signature`.
+3. **Authenticate and deduplicate.** The gateway verifies the bearer credential, checks the timestamp against a 60-second window, verifies the HMAC over the timestamp and canonical JSON body, and checks whether the idempotency key was already used with the same request digest.
+4. **Evaluate and inspect.** The gateway loads the active policy, evaluates it using the deterministic TypeScript policy engine, and sends SQL/URL-shaped actions to the private Python inspector. An unavailable or rejecting inspector denies actions that require inspection.
+5. **Reserve budget and persist evidence.** The gateway checks the session hard cap, reserves cost for non-vetoed requests, stores sanitized action data, and appends the audit event in a transaction. The database audit role is restricted from updating or deleting audit rows.
+6. **Resolve human review.** Allowed actions are returned immediately. A pause becomes `PENDING`; the request waits for a reviewer decision until the policy/gateway timeout. Approval returns `effective_args`; modification returns the sanitized modified arguments; rejection and timeout do not authorize execution.
+7. **Execute outside the gateway.** The caller is responsible for invoking its downstream tool only after approval and only with the returned `effective_args`. The client then reports `EXECUTED` or `FAILED`. The gateway does not provide general-purpose downstream tool execution.
+
+The browser console is in a separate trust zone. It calls server-side proxy routes so gateway credentials are not embedded into the browser bundle. Prompts, agent-provided arguments, tool metadata, and tool outputs should all be treated as untrusted input.
+
+### Action state machine
+
+| Current state | Allowed result | Meaning |
+| --- | --- | --- |
+| `PENDING` | `APPROVED` | Reviewer approves the proposal as presented. |
+| `PENDING` | `MODIFIED` | Reviewer approves edited effective arguments; the client must execute those returned arguments, not the original proposal. |
+| `PENDING` | `REJECTED` | Reviewer or session halt denies the proposal. |
+| `PENDING` | `TIMED_OUT` | No approval was obtained in time; execution is denied. |
+| `APPROVED` or `MODIFIED` | `EXECUTED` or `FAILED` | Agent reports the downstream execution result. |
+| `REJECTED`, `TIMED_OUT`, `EXECUTED`, `FAILED` | None | Terminal states cannot be rewritten by later resolution attempts. |
+
+State-changing requests use idempotency keys where specified. A repeated request with the same key and payload is treated as a retry; reuse with a conflicting payload or an illegal transition returns a conflict. The gateway's approval waiters and SSE subscribers are in-memory, so the supported deployment is a single gateway replica.
+
+### Gateway API details
+
+The complete machine-readable schema lives in [docs/openapi.yaml](docs/openapi.yaml). Every endpoint returns JSON except `/v1/stream`, which is Server-Sent Events.
+
+| Endpoint | Authentication | Request and result details |
+| --- | --- | --- |
+| `GET /health` | None | Executes a database health check. `200` means the gateway can reach PostgreSQL; `503` means degraded. |
+| `POST /v1/sessions` | Agent or admin bearer key | JSON body: `agentName` and non-negative integer `maxBudgetMicros`. Returns `201` with `sessionId`, status, and creation time. |
+| `POST /v1/sessions/{id}/halt` | Reviewer or admin key | Optional `reason`; atomically halts an active session and rejects its pending approvals. An already inactive or unknown session returns `409`. |
+| `POST /v1/intercept` | Agent bearer key plus HMAC headers | JSON body: `sessionId`, `toolName`, object `args`; optional `estimatedCostMicros`. Returns a decision immediately or waits while the request is pending. Rejected/timed-out approvals return `408`; stale/invalid signatures return `401`; missing/foreign sessions return `403`; halted sessions and conflicting idempotency return `409`. |
+| `GET /v1/approvals` | Reviewer or admin key | Lists up to 200 pending requests in FIFO order, including sanitized arguments and redaction paths. |
+| `POST /v1/approvals/{id}/resolve` | Reviewer or admin key and `Idempotency-Key` | Body `action` is `approve`, `modify`, or `reject`. `modify` also requires an object `args` and a reviewer `note`. |
+| `POST /v1/approvals/{id}/status` | Agent key and `Idempotency-Key` | Body `status` is `EXECUTED` or `FAILED`. The gateway checks that the reporting agent owns the originating session. |
+| `GET /v1/actions` | Reviewer or admin key | Returns action history and real database counts. `limit` is capped at 200; `offset` selects the page. |
+| `GET /v1/policies/active` | Reviewer or admin key | Returns active policy YAML, version, digest, and creation time. |
+| `PUT /v1/policies/active` | Admin key | Body `yaml` must parse as a valid policy. Publishes a new immutable version and audit event; returns `201`. |
+| `POST /v1/replay` | Reviewer or admin key | Body `yaml` is evaluated against up to 1,000 recent recorded actions. Returns changed verdicts without mutating actions or audit history. |
+| `GET /v1/audit/verify` | Reviewer/admin key; demo query is public | Recomputes the stored chain and returns `valid`, `checkedCount`, `brokenAtId`, and `reason`. `?demo=1` enables the documented unauthenticated demo path. |
+| `GET /v1/stream` | Reviewer or admin key | Streams action/session events and periodic keep-alives. Connections are process-local. |
+| `POST /v1/demo/attack` | Public, database-rate-limited | Accepts a named simulated scenario; persists a sandbox session/action and never calls a real downstream tool. Per-source limits are five requests per minute and twenty per day. |
+
+For signed interception, the HMAC-SHA256 input is the timestamp string, a period, and the canonical JSON body. Canonicalization recursively sorts object keys and preserves array order. The signature is lowercase hexadecimal. Never reuse an idempotency key for a distinct proposal.
+
+### Policy authoring and budget semantics
+
+Policies are YAML files. Start with [`policies/default.yaml`](policies/default.yaml) for a balanced policy or [`policies/strict.yaml`](policies/strict.yaml) for a fail-closed default. The policy engine validates the document, evaluates all applicable rules, and applies the strongest action (`veto` over `pause` over `allow`); severity breaks ties. Supported matchers include tool/path patterns, argument predicates, regexes, domains, rate limits, and budget conditions. JavaScript-compatible regular expressions are required; do not rely on PCRE-only constructs.
+
+Before publishing a policy, replay it against recorded actions using the console or `POST /v1/replay`. Replay is a comparison tool, not a proof of future behavior: it uses the stored sanitized arguments and only the recent history window returned by the endpoint. Publish via the admin-only active-policy route, then verify the active version and digest.
+
+Money is stored and compared in integer micro-units (`1 USD = 1,000,000 micro-units`). A session's `maxBudgetMicros` is the hard session cap. For intercepted calls, the gateway reserves the greater of a valid client `estimatedCostMicros` and a recognized monetary cost derived from `args` (`amount_micros`, `cost_micros`, or `amount`). Pending actions reserve budget while waiting; reject, timeout, and restart recovery release that reservation; a modified action adjusts it to the modified argument cost. A client estimate is not a trusted pricing oracle: agents can choose an underestimate, so use policy conditions against authoritative action arguments and deploy a trusted server-side pricing source when arbitrary tools need price enforcement. Do not send monetary values as floating-point cents.
+
+The active policy's `max_session_micros` and rule budget fields are policy-engine checks; the gateway additionally enforces the database session cap. Keep these limits aligned intentionally, and test any changed policy with replay and adversarial unit cases.
+
+### Local development workflows
+
+**TypeScript packages and local CLI**
+
+```bash
+npm ci
+npm run typecheck
+npm run build
+npm test
+npm run demo
+```
+
+The monorepo's `npm test` builds the TypeScript packages and gateway before executing the package and gateway Node tests. `npm run demo` runs the CLI demo and does not require the database-backed container stack.
+
+**Python workspace**
+
+```bash
+uv sync --project python --all-packages --locked
+uv run --project python pytest -q
+uv run --project python ruff check \
+  python/ostrakol_sdk/ostrakol_sdk \
+  python/ostrakol_sdk/tests \
+  python/ostrakol_inspector/ostrakol_inspector \
+  python/ostrakol_inspector/tests \
+  python/demo_agent
+```
+
+The workspace includes three local projects: `python/ostrakol_sdk`, `python/ostrakol_inspector`, and `python/demo_agent`. The SDK uses the standard library for HTTP and signing; the inspector has its own dependencies declared in its project file.
+
+**Database-backed stack**
+
+Use the Compose workflow below only with local/test data and generated development credentials. Compose starts PostgreSQL, runs the migration and policy seed job, starts the private inspector and gateway, and exposes the web console. Database migrations use the owner URL; the running gateway uses the restricted database role.
+
+```bash
+cp .env.example .env
+# Replace every placeholder with independent random values before starting.
+docker compose config
+docker compose up --build -d
+docker compose ps
+curl --fail http://127.0.0.1:4320/health
+```
+
+Open `http://127.0.0.1:8080` for the console. Stop services with `docker compose down`; this keeps the named database volume. `docker compose down -v` deletes the local database contents and should only be used when intentionally resetting development data. The inspector has no published host port and is placed on the internal backend network.
+
+The sample environment file intentionally contains placeholders, including role URLs and JSON credential maps. Generate independent random credentials, and keep the JSON maps valid when editing them. Do not commit `.env`, copy secrets into `Vite`/browser variables, or share real agent credentials across roles. The Compose ports bind to loopback by default; changing that for remote use requires TLS termination, identity, CSRF, network-egress, and operational controls not supplied by the demo setup.
+
+### Container services and persistence
+
+| Compose service | Purpose | Network / persistence notes |
+| --- | --- | --- |
+| `db` | PostgreSQL 18 database | Internal backend network; stores state in `ostrakol_pgdata`; health-gated on `pg_isready`. |
+| `migrate` | Applies SQL migration and seeds the default policy | One-shot service using the owner migration credential; exits after success. |
+| `inspector` | Private Python SQL/URL inspection service | Backend-only, health-checked, no published host port. |
+| `gateway` | TypeScript API and enforcement boundary | Bound to `127.0.0.1:4320`; depends on migration completion and inspector health. |
+| `web` | Browser console and server-side proxy | Bound to `127.0.0.1:8080`; holds reviewer/admin keys server-side. |
+
+The migration provisions a least-privilege gateway role and append-only audit restrictions. Do not run the gateway with migration-owner credentials. Back up PostgreSQL through your standard secured backup process; the append-only application role does not prevent a database owner from rewriting the complete database.
+
+### Security and operational checklist
+
+Before connecting any non-demo agent:
+
+- Establish organization-owned authentication and authorization for agents, reviewers, and admins; the supplied bearer-key maps are a simple V1 credential model.
+- Use TLS for any traffic that leaves loopback, and protect credential storage, rotation, and delivery with your secret manager.
+- Restrict downstream tool credentials to the execution service, not the agent prompt/context or browser.
+- Define tool-specific policies and authoritative cost inputs. Treat client-supplied estimates as untrusted.
+- Keep the inspector private and add controlled DNS resolution/egress enforcement to address DNS rebinding and redirect behavior in the deployment network.
+- Configure backups, alerting, retention, access review, incident ownership, and an external immutable audit anchor.
+- Load-test timeouts and database behavior. Use one gateway replica until approval coordination and event delivery move to shared durable infrastructure.
+- Review the [threat model](docs/THREAT_MODEL.md), [incident runbook](docs/INCIDENT_RUNBOOK.md), [security policy](SECURITY.md), and relevant [architecture decisions](docs/ADRs/) before launch.
+
+Do not treat a successful `/health` response as proof that the inspector, policy, human-review workflow, external tools, or audit anchor are all functioning. Health is a database-aware gateway probe. Check service health individually and exercise the approval and veto paths in an isolated environment.
+
+### Troubleshooting
+
+| Symptom | Likely cause | What to check |
+| --- | --- | --- |
+| `docker compose config` reports missing values | `.env` is absent or still has malformed/missing required variables | Copy `.env.example`, replace all placeholders, ensure credential-map values are valid JSON, and retry config validation. |
+| Gateway fails to start with `DATABASE_URL is required` | Gateway environment is not configured | Check Compose variable interpolation and confirm `GATEWAY_DATABASE_URL` points to the gateway role, not the migration owner. |
+| Gateway health returns `503` | PostgreSQL is unavailable or connection settings are wrong | Inspect `db` health, gateway logs, database URL credentials, and whether migration completed. |
+| SQL/URL calls are denied as inspector unavailable | Inspector URL/token is absent, service is unhealthy, or network access failed | Check inspector health and that gateway/inspector use the same `INSPECTOR_TOKEN`; do not expose the inspector publicly as a workaround. |
+| Interception returns `401` | Bearer key, timestamp window, canonical body, or HMAC is invalid | Ensure the exact request body is signed, clocks are synchronized, the correct agent secret is used, and the timestamp is within 60 seconds. |
+| Interception returns `409` | Session is halted or an idempotency key was reused with a different payload | Use a new key for a new proposal; inspect the session and action history. |
+| Interception returns `408` | Approval was rejected or timed out | Review the pending queue, reviewer connectivity, policy timeout, and gateway timeout configuration. |
+| Container changes do not appear after rebuild | An old image or database volume is still in use | Rebuild the relevant service; preserve the volume unless a deliberate development-data reset is intended. |
+
+Avoid posting logs or request captures containing credentials, tokens, raw arguments, or customer data in public issue trackers.
+
+### Maintainer change checklist
+
+For a code change, first read `AGENTS.md`, `SPEC.md`, and `PROGRESS.md`. Keep API/database contracts consistent with [docs/openapi.yaml](docs/openapi.yaml). Add focused adversarial tests for changed security behavior, run the smallest relevant test set, and then run workspace typecheck/build/tests when touching shared packages or gateway code. For Python changes, run the corresponding Ruff, mypy, Bandit, and pytest checks. Refresh the progress ledger only with commands actually run, update this README when setup or behavior changes, and never describe unavailable container/E2E checks as passing.
+
+The CI workflow is in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Architecture rationale is recorded in [docs/ADRs](docs/ADRs). Benchmarks in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) are measured for their documented environment and scope; they are not end-to-end service performance claims.
