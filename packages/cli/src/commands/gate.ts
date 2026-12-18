@@ -2,9 +2,28 @@ import { createInterface } from 'node:readline';
 import type { OstrakonShard } from '@ostrakol/sdk';
 import { ANSI, strFlag, type ParsedArgs } from '../args.js';
 
+async function resolveGateServerUrl(explicit?: string): Promise<string> {
+  if (explicit) return explicit.replace(/\/+$/, '');
+  if (process.env.OSTRAKOL_SERVER_URL) return process.env.OSTRAKOL_SERVER_URL.replace(/\/+$/, '');
+  const candidates = [
+    ...(process.env.PORT ? [`http://127.0.0.1:${process.env.PORT}`] : []),
+    'http://127.0.0.1:3000',
+    'http://127.0.0.1:4310',
+  ];
+  for (const candidate of candidates) {
+    try {
+      const probe = await fetch(`${candidate}/api/health`);
+      if (probe.ok) return candidate;
+    } catch {
+      // Try next candidate
+    }
+  }
+  return 'http://127.0.0.1:4310';
+}
+
 export async function runGate(parsed: ParsedArgs): Promise<number> {
   const sub = parsed.positionals[0] ?? 'list';
-  const serverUrl = (strFlag(parsed.flags, 'server', 's') ?? 'http://127.0.0.1:4310').replace(/\/+$/, '');
+  const serverUrl = await resolveGateServerUrl(strFlag(parsed.flags, 'server', 's'));
   const reviewer = strFlag(parsed.flags, 'reviewer') ?? process.env.USER ?? process.env.USERNAME ?? 'cli-operator';
   const reason = strFlag(parsed.flags, 'reason') ?? '';
 

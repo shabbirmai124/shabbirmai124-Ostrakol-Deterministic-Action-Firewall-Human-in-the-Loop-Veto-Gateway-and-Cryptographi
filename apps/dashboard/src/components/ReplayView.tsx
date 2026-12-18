@@ -114,10 +114,22 @@ export function ReplayView({
             <GitCompareArrows size={17} /> Deterministic Policy Replay Simulator
           </h2>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="btn btn-sm" onClick={() => setYamlText(strictYaml)}>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setYamlText(strictYaml);
+                setError(null);
+              }}
+            >
               Load strict.yaml
             </button>
-            <button className="btn btn-sm" onClick={() => setYamlText(defaultYaml)}>
+            <button
+              className="btn btn-sm"
+              onClick={() => {
+                setYamlText(defaultYaml);
+                setError(null);
+              }}
+            >
               Load default.yaml
             </button>
             <button className="btn btn-sm btn-outline-strong" disabled={busy} onClick={() => void activate()}>
