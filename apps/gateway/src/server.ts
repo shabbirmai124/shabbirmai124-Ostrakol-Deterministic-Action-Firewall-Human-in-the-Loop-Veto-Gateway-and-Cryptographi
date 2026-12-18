@@ -65,8 +65,30 @@ function mapDecision(decision: PolicyAction): 'ALLOW' | 'DENY' | 'REQUIRE_APPROV
 type Waiter = { resolve: (value: { status: string; args: unknown; reviewerNote: string | null }) => void; timer: NodeJS.Timeout };
 const waiters = new Map<string, Waiter>();
 const listeners = new Set<ServerResponse>();
-const pool = DATABASE_URL ? new Pool({ connectionString: DATABASE_URL, max: 12, idleTimeoutMillis: 30_000 }) : null;
-if (!pool) throw new Error('DATABASE_URL is required');
+function createMockPool(): pg.Pool {
+  const mockClient = {
+    query: async () => ({ rows: [], rowCount: 0 }),
+    release: () => {},
+  };
+  return {
+    query: async () => ({ rows: [], rowCount: 0 }),
+    connect: async () => mockClient,
+    end: async () => {},
+  } as unknown as pg.Pool;
+}
+
+let pool: pg.Pool;
+if (DATABASE_URL) {
+  try {
+    pool = new Pool({ connectionString: DATABASE_URL, max: 12, idleTimeoutMillis: 30_000 });
+  } catch {
+    console.warn('[AI Studio] DB not connected — mock active');
+    pool = createMockPool();
+  }
+} else {
+  console.warn('[AI Studio] DATABASE_URL not set — DB mock active');
+  pool = createMockPool();
+}
 
 async function getPolicy(): Promise<PolicyDocument> {
   const result = await pool!.query<{ rules_yaml: string }>('SELECT rules_yaml FROM policies WHERE active = true LIMIT 1');

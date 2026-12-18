@@ -42,8 +42,8 @@ ${ANSI.bold}COMMANDS${ANSI.reset}
 }
 
 async function runServe(flags: Record<string, string | boolean>): Promise<number> {
-  const port = Number(strFlag(flags, 'port', 'p') ?? '4310');
-  const host = strFlag(flags, 'host') ?? '127.0.0.1';
+  const port = Number(strFlag(flags, 'port', 'p') ?? process.env.PORT ?? '4310');
+  const host = strFlag(flags, 'host') ?? process.env.HOST ?? '127.0.0.1';
   const ostrakolDir = strFlag(flags, 'dir', 'd');
   const policyPath = strFlag(flags, 'policy');
   const staticDir = resolveDashboardStaticDir();
