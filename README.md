@@ -28,6 +28,58 @@ Core capabilities:
 - Simulated red-team scenarios that never execute real payments or customer systems.
 - PostgreSQL append-only audit trigger/role restrictions and external anchoring documentation.
 
+### Architecture diagram
+
+The diagram distinguishes the independently runnable local toolkit from the Compose deployment. Both paths use the deterministic policy engine, but their persistence and integration boundaries differ.
+
+```mermaid
+flowchart LR
+  subgraph Untrusted["Untrusted input and agent runtime"]
+    Prompt["Prompts, retrieved content,<br/>tool results, MCP metadata"]
+    Agent["Agent application"]
+    SDK["TypeScript or Python SDK"]
+    Prompt --> Agent --> SDK
+  end
+
+  subgraph Enforcement["Ostrakol enforcement boundary"]
+    Gateway["HTTP gateway<br/>auth, replay guard, session cap"]
+    Policy["Deterministic policy engine"]
+    Inspector["Private Python inspector<br/>SQL AST and URL checks"]
+    Review["Reviewer / admin console"]
+    WebProxy["Web server-side proxy"]
+    SDK -->|"signed proposal"| Gateway
+    Gateway --> Policy
+    Gateway -->|"SQL / URL actions"| Inspector
+    Review --> WebProxy --> Gateway
+  end
+
+  subgraph Evidence["State and evidence"]
+    DB[("PostgreSQL<br/>sessions, policies, actions")]
+    Audit[("Append-only SHA-256<br/>audit chain")]
+    Gateway -->|"transactional writes"| DB
+    Gateway -->|"transactional append"| Audit
+  end
+
+  SDK -->|"only after verified allow:<br/>effective_args"| Tool["Agent-owned downstream tool"]
+  Tool -->|"execution status"| SDK
+
+  subgraph Local["Offline/local toolkit"]
+    CLI["CLI and in-process gate"]
+    Ledger[("Local Colophon ledger<br/>JSONL / SQLite")]
+    CLI --> Policy
+    CLI --> Ledger
+  end
+
+  classDef untrusted fill:#fff3cd,stroke:#9a6700,color:#24292f;
+  classDef boundary fill:#ddf4ff,stroke:#0969da,color:#24292f;
+  classDef evidence fill:#dafbe1,stroke:#1a7f37,color:#24292f;
+  class Prompt,Agent,SDK,Tool untrusted;
+  class Gateway,Policy,Inspector,Review,WebProxy,CLI boundary;
+  class DB,Audit,Ledger evidence;
+```
+
+**Trust-boundary rule:** Ostrakol authorizes and records; it does not make an agent's downstream credentials safe, execute arbitrary tools on the agent's behalf, or make an untrusted client estimate authoritative.
+
 ## Repository map
 
 | Path | Purpose |
@@ -47,6 +99,54 @@ Core capabilities:
 | `docs/` | Architecture, benchmark, threat model, OpenAPI, runbook, and ADRs |
 
 The authoritative contracts are [SPEC.md](SPEC.md) and [docs/openapi.yaml](docs/openapi.yaml). Delivery status and verified commands are in [PROGRESS.md](PROGRESS.md).
+
+### Source-file guide
+
+The top-level repository map points to major subsystems; this index identifies the primary files to open when tracing a behavior or making a focused change.
+
+| File | Responsibility |
+| --- | --- |
+| `apps/gateway/src/server.ts` | HTTP routes, role checks, policy/inspector orchestration, PostgreSQL transactions, approval waiters, SSE, audit appends, restart recovery |
+| `apps/gateway/src/utils.ts` | Canonical JSON, HMAC, constant-time secret comparison, bounded JSON depth, redaction, Luhn, and exact micro-unit helpers |
+| `apps/gateway/migrations/001_init.sql` | V1 PostgreSQL tables, enums, indexes, gateway role grants, and append-only audit trigger |
+| `apps/gateway/migrations/run.mjs` | Migration bookkeeping and restricted gateway-role setup |
+| `apps/gateway/migrations/seed.mjs` | Inserts the default policy when no active policy exists |
+| `apps/gateway/test/utils.test.js` | Focused adversarial tests for gateway security and cost helpers |
+| `apps/web/server.mjs` | Static asset server, server-side gateway credential proxy, and response security headers |
+| `apps/web/src/main.ts` | Browser console interactions with web proxy endpoints |
+| `apps/web/index.html` / `apps/web/src/style.css` | Console structure and visual styling |
+| `apps/web/e2e/critical.spec.ts` | Critical browser end-to-end scenarios |
+| `apps/dashboard/src/App.tsx` | React dashboard composition and navigation |
+| `apps/dashboard/src/components/OstrakonGateView.tsx` | Human review and veto-gate UI |
+| `apps/dashboard/src/components/ReplayView.tsx` | Policy replay UI |
+| `apps/dashboard/src/components/ColophonChainView.tsx` | Local ledger inspection UI |
+| `apps/dashboard/src/components/RulesSdkView.tsx` | Policy/SDK-oriented dashboard view |
+| `packages/policy-engine/src/parser.ts` | Policy YAML parsing and validation |
+| `packages/policy-engine/src/evaluator.ts` | Pure policy matching, precedence, budgets, and replay logic |
+| `packages/policy-engine/src/canonical.ts` | Canonicalization, pattern compilation, and bounded nesting helpers |
+| `packages/policy-engine/src/types.ts` | Policy, evaluation, and replay contracts |
+| `packages/colophon/src/ledger.ts` | Local JSONL/SQLite evidence ledger and chain verification |
+| `packages/colophon/src/crypto.ts` | Local key/signature and sealing primitives |
+| `packages/colophon/src/types.ts` | Local ledger entry, actor, and verification types |
+| `packages/audit-chain/src/index.ts` | Shared database-oriented audit-chain primitives |
+| `packages/sdk/src/client.ts` | TypeScript policy gate, tool-call lifecycle, and local/remote ledger integration |
+| `packages/sdk/src/adapters.ts` | Framework/tool-call adapters |
+| `packages/sdk/src/errors.ts` / `packages/sdk/src/types.ts` | SDK errors and public TypeScript contracts |
+| `packages/server/src/server.ts` | Local in-process/HTTP gate server |
+| `packages/server/src/presets.ts` | Local server presets |
+| `packages/cli/src/bin.ts` | CLI command entry point |
+| `packages/cli/src/commands/` | CLI implementations for init, gate, proxy, replay, seal, verify, and demo |
+| `python/ostrakol_sdk/ostrakol_sdk/client.py` | Synchronous/asynchronous Python client, HMAC, fail-closed requests, callback gating |
+| `python/ostrakol_inspector/ostrakol_inspector/service.py` | Private inspector HTTP service |
+| `python/ostrakol_inspector/ostrakol_inspector/mcp_guard.py` | MCP-facing SQL/URL guard helpers |
+| `python/demo_agent/demo_agent/__main__.py` | Simulated Python agent entry point |
+| `policies/default.yaml` / `policies/strict.yaml` | Balanced and strict example policies |
+| `docs/openapi.yaml` | Machine-readable HTTP route contract |
+| `docs/ADRs/` | Accepted architecture decisions and explicitly deferred upgrades |
+| `docs/THREAT_MODEL.md` | Threat boundaries, attacker capabilities, and residual risks |
+| `docs/INCIDENT_RUNBOOK.md` / `docs/runbooks/incident-response.md` | Incident response procedures |
+| `docs/BENCHMARKS.md` / `benchmarks/policy-eval.mjs` | Benchmark method and runnable policy benchmark |
+| `.github/workflows/ci.yml` | Automated repository checks |
 
 ## Requirements
 
@@ -144,26 +244,43 @@ Agent interception requires `Idempotency-Key`, `X-Trace-Id`, `X-Ostrakol-Timesta
 ## Python SDK
 
 ```python
-from ostrakol_sdk import OstrakolClient
+from ostrakol_sdk import OstrakolClient, OstrakolVetoError
 
 client = OstrakolClient()
 session = client.create_session(
     "demo-agent",
-    max_budget_micros=5_000_000,
+    max_budget_micros=5_000_000_000,
 )
 
-result = client.execute_tool_call(
-    session,
-    "payments.refund",
-    {"amount": 2_500, "invoice": "SIMULATED"},
-    lambda approved_args: {
-        "refunded": approved_args["amount"],
-        "simulated": True,
-    },
-)
+try:
+    result = client.execute_tool_call(
+        session,
+        "payments.refund",
+        {"amount": 2_500, "invoice": "SIMULATED"},
+        lambda approved_args: {
+            "refunded": approved_args["amount"],
+            "simulated": True,
+        },
+        estimated_cost_micros=2_500_000_000,
+    )
+except OstrakolVetoError as error:
+    print(f"Action {error.action_id or 'unknown'} was not authorized: {error.reason}")
+    raise
 ```
 
-The callback executes only after an approved or modified response and receives only Ostrakol's `effective_args`. Network errors, invalid responses, timeouts, 5xx responses, non-approved decisions, and malformed replies raise `OstrakolVetoError` before the callback runs.
+This is a simulated example: the callback returns a value and makes no payment. The policy's `payments.*` rule pauses a refund over $250 for review. The callback executes only after an approved or modified response and receives only Ostrakol's `effective_args`; the SDK reports `EXECUTED` or `FAILED` afterward. Network errors, invalid responses, timeouts, 5xx responses, non-approved decisions, and malformed replies raise `OstrakolVetoError` before the callback runs. The estimate is included in the signed request and helps session accounting, but is agent-supplied and must not be used as trusted pricing.
+
+To create a session directly, the gateway accepts an agent bearer credential and an integer budget in micro-units:
+
+```bash
+curl --fail-with-body \
+  -H "Authorization: Bearer ${AGENT_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{"agentName":"demo-agent","maxBudgetMicros":5000000000}' \
+  http://127.0.0.1:4320/v1/sessions
+```
+
+The response contains a `sessionId` to pass to the SDK. Do not put an actual key literal in shell history or documentation; load it from a protected environment or secret manager. For interception, prefer the SDK because it constructs the canonical body, HMAC, timestamp, and unique idempotency/trace headers consistently.
 
 ## TypeScript SDK
 
@@ -312,6 +429,16 @@ Docker daemon/Compose and Playwright verification were not completed in this env
 
 This section explains how the pieces fit together and how to operate the repository. It describes the implementation currently checked in, not a guarantee of production readiness. Read [SPEC.md](SPEC.md) for normative V1 contracts and [PROGRESS.md](PROGRESS.md) for checks actually run and environment-specific gaps.
 
+### Choose the right execution mode
+
+| Mode | Entry point | Persistence | Best for | Important distinction |
+| --- | --- | --- | --- | --- |
+| Local TypeScript toolkit | `packages/cli/`, `packages/sdk/`, `packages/server/` | Local Colophon JSONL/SQLite ledger | Offline development, deterministic evaluation, local demonstrations | Does not use PostgreSQL gateway sessions or its private inspector. |
+| Database-backed gateway | `apps/gateway/` through Docker Compose | PostgreSQL sessions, policies, action requests, audit rows | Integrations requiring shared review UI and central session state | Single replica only while approval waiters and SSE are process-local. |
+| Python client and inspector | `python/ostrakol_sdk/`, `python/ostrakol_inspector/` | Client has no ledger; inspector is a private service | Python agent integration and SQL/URL inspection | The SDK blocks its callback on veto/unavailable responses; it does not execute the tool itself. |
+
+Use the local toolkit for a fast policy and cryptographic-ledger demo. Use the gateway when a request must be reviewed centrally, persisted in PostgreSQL, or inspected by the Python service. These are related product paths, not interchangeable configurations.
+
 ### Request flow and trust boundaries
 
 An agent integration should treat Ostrakol as a decision and evidence service, not as the executor of arbitrary tools:
@@ -326,6 +453,49 @@ An agent integration should treat Ostrakol as a decision and evidence service, n
 
 The browser console is in a separate trust zone. It calls server-side proxy routes so gateway credentials are not embedded into the browser bundle. Prompts, agent-provided arguments, tool metadata, and tool outputs should all be treated as untrusted input.
 
+#### Interception sequence
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant A as Agent / SDK
+  participant G as Gateway
+  participant P as Policy engine
+  participant I as Private inspector
+  participant D as PostgreSQL
+  participant R as Reviewer
+  participant T as Agent-owned tool
+
+  A->>G: Signed proposal + idempotency key
+  G->>G: Authenticate, timestamp and payload checks
+  G->>D: Look up session and duplicate request
+  G->>P: Evaluate deterministic policy
+  opt SQL or URL action
+    G->>I: Inspect AST or URL candidate (short timeout)
+    I-->>G: Allow or deny; errors fail closed
+  end
+  G->>D: Reserve budget + store sanitized action + append audit
+  alt Policy permits without review
+    G-->>A: ALLOW + effective_args
+  else Human approval is required
+    G-->>A: Wait for decision
+    R->>G: Approve, modify, or reject
+    G->>D: Conditional transition + audit append
+    alt Approved or modified
+      G-->>A: ALLOW + effective_args
+    else Rejected or timed out
+      G-->>A: DENY; no execution authorization
+    end
+  end
+  opt A received an allow response
+    A->>T: Execute only effective_args
+    T-->>A: Tool result
+    A->>G: Report EXECUTED or FAILED
+  end
+```
+
+The diagram omits routine response codes and retries. In particular, a network timeout after submitting a request does not prove that the gateway did not persist it: retry with the **same** idempotency key and identical body. A new body requires a new key.
+
 ### Action state machine
 
 | Current state | Allowed result | Meaning |
@@ -338,6 +508,99 @@ The browser console is in a separate trust zone. It calls server-side proxy rout
 | `REJECTED`, `TIMED_OUT`, `EXECUTED`, `FAILED` | None | Terminal states cannot be rewritten by later resolution attempts. |
 
 State-changing requests use idempotency keys where specified. A repeated request with the same key and payload is treated as a retry; reuse with a conflicting payload or an illegal transition returns a conflict. The gateway's approval waiters and SSE subscribers are in-memory, so the supported deployment is a single gateway replica.
+
+```mermaid
+stateDiagram-v2
+  [*] --> PENDING: policy requires review
+  [*] --> APPROVED: policy allows immediately
+  [*] --> REJECTED: policy vetoes immediately
+  PENDING --> APPROVED: reviewer approves
+  PENDING --> MODIFIED: reviewer edits and approves
+  PENDING --> REJECTED: reviewer rejects / session halted
+  PENDING --> TIMED_OUT: approval deadline / restart recovery
+  APPROVED --> EXECUTED: agent reports success
+  APPROVED --> FAILED: agent reports failure
+  MODIFIED --> EXECUTED: agent reports success
+  MODIFIED --> FAILED: agent reports failure
+  REJECTED --> [*]
+  TIMED_OUT --> [*]
+  EXECUTED --> [*]
+  FAILED --> [*]
+```
+
+### Persistence and audit model
+
+The gateway migration defines the operational records below. The local TypeScript ledger is separate and is not stored in these PostgreSQL tables.
+
+```mermaid
+erDiagram
+  SESSIONS ||--o{ ACTION_REQUESTS : contains
+  ACTION_REQUESTS ||--o{ AUDIT_LOGS : records
+  POLICIES {
+    uuid id PK
+    text name
+    integer version
+    text rules_yaml
+    char content_sha256
+    boolean active
+    text author_id
+  }
+  SESSIONS {
+    uuid id PK
+    text agent_name
+    text agent_key_id
+    bigint max_budget_micros
+    bigint spent_micros
+    enum status
+    timestamptz created_at
+  }
+  ACTION_REQUESTS {
+    uuid id PK
+    uuid session_id FK
+    text idempotency_key
+    char request_digest
+    text tool_name
+    jsonb sanitized_args
+    jsonb modified_args
+    enum verdict
+    enum status
+    bigint estimated_cost_micros
+    timestamptz created_at
+  }
+  AUDIT_LOGS {
+    bigint sequence_id PK
+    uuid action_request_id FK
+    text event_type
+    jsonb canonical_payload
+    bigint timestamp_ms
+    char prev_hash
+    char curr_hash
+  }
+  AUDIT_ANCHORS {
+    uuid id PK
+    bigint max_sequence_id
+    char root_hash
+    text destination_uri
+    timestamptz anchored_at
+  }
+```
+
+`POLICIES` versions are immutable after publication; a partial unique index permits at most one active row. `ACTION_REQUESTS` stores sanitized arguments, not the original raw payload. The audit chain is ordered by `sequence_id`; each record includes a previous hash and a hash of the previous link plus canonical event payload. The gateway role can insert and select audit rows but cannot update or delete them. The trigger and role restrictions protect against application-role mutation; they do not prevent a database owner from rewriting all records. `AUDIT_ANCHORS` is a schema provision, not an implemented external anchoring service.
+
+The local Colophon path instead keeps its own JSONL/SQLite ledger and supports Ed25519 signatures and Merkle seals when configured. Do not assume PostgreSQL gateway audit rows receive those local-ledger signatures or external WORM protection.
+
+#### Audit-chain verification in plain terms
+
+Each persisted audit event carries an integer Unix-millisecond timestamp and canonical JSON payload. The first event starts from a 64-character zero hash. Every next record refers to the previous record's hash, so editing or removing one event without rebuilding the subsequent links causes verification to fail.
+
+```text
+genesis = 0000...0000
+event_1_hash = SHA256(genesis + "." + canonical(event_1))
+event_2_hash = SHA256(event_1_hash + "." + canonical(event_2))
+event_3_hash = SHA256(event_2_hash + "." + canonical(event_3))
+```
+
+`GET /v1/audit/verify` recomputes these links from stored events. This detects partial corruption, not an attacker who can rewrite the whole database and recompute every hash. The gateway's PostgreSQL audit role is append-only, but external signed/WORM anchoring is not implemented here.
 
 ### Gateway API details
 
@@ -361,6 +624,53 @@ The complete machine-readable schema lives in [docs/openapi.yaml](docs/openapi.y
 | `POST /v1/demo/attack` | Public, database-rate-limited | Accepts a named simulated scenario; persists a sandbox session/action and never calls a real downstream tool. Per-source limits are five requests per minute and twenty per day. |
 
 For signed interception, the HMAC-SHA256 input is the timestamp string, a period, and the canonical JSON body. Canonicalization recursively sorts object keys and preserves array order. The signature is lowercase hexadecimal. Never reuse an idempotency key for a distinct proposal.
+
+#### Example decision and reviewer resolution
+
+When a policy allows a request immediately, the gateway returns an `APPROVED` action and the sanitized effective arguments. A review-required request waits inside `/v1/intercept` while it appears in the review queue; a successful reviewer decision wakes that request.
+
+```json
+{
+  "actionId": "4ee2e2f5-540a-44d0-a6ef-9ca4b785e97a",
+  "verdict": "ALLOW",
+  "status": "MODIFIED",
+  "effective_args": {
+    "amount": 100,
+    "invoice": "SIMULATED"
+  },
+  "reviewer_note": "Reduced amount for the demo",
+  "matched_rule_id": "pause-high-value-financial"
+}
+```
+
+In this example, the caller must execute the returned `effective_args`, not the original amount. The gateway authorizes a decision; the downstream tool call remains the caller's responsibility.
+
+Reviewers resolve an action using the reviewer/admin credential and a unique resolution idempotency key. For approval without changing arguments:
+
+```bash
+curl --fail-with-body \
+  -X POST \
+  -H "Authorization: Bearer ${REVIEWER_KEY}" \
+  -H "Idempotency-Key: ${RESOLUTION_KEY}" \
+  -H "Content-Type: application/json" \
+  -d '{"action":"approve"}' \
+  "http://127.0.0.1:4320/v1/approvals/${ACTION_ID}/resolve"
+```
+
+For modification, send the complete replacement argument object and a required reviewer note:
+
+```json
+{
+  "action": "modify",
+  "args": {
+    "amount": 100,
+    "invoice": "SIMULATED"
+  },
+  "note": "Reduced amount for the demo"
+}
+```
+
+A repeated resolution using the same key and payload is an idempotent retry. Use a new key for a separate reviewer decision. Never approve a request based only on the tool name: inspect its sanitized arguments, matched rule, session context, and redaction paths.
 
 ### Policy authoring and budget semantics
 
