@@ -1,4 +1,4 @@
-import { createHmac, createHash, timingSafeEqual, randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { resolve, dirname } from 'node:path';
@@ -6,12 +6,25 @@ import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import { parsePolicyYaml, redactSecrets, evaluatePolicy, createEvaluationState } from '@ostrakol/policy-engine';
 import type { EvaluationContext, PolicyDocument, PolicyAction } from '@ostrakol/policy-engine';
+import {
+  JSON_DEPTH_LIMIT,
+  canonical,
+  changedPaths,
+  deriveCostMicros,
+  digest,
+  equalSecret,
+  jsonDepth,
+  parseKeyMap,
+  resolveCostMicros,
+  safeString,
+  scrub,
+  sign,
+} from './utils.js';
 
 const { Pool } = pg;
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT ?? '4320');
 const BODY_LIMIT = 256 * 1024;
-const JSON_DEPTH_LIMIT = 32;
 const APPROVAL_TIMEOUT_MS = Number(process.env.APPROVAL_TIMEOUT_MS ?? '120000');
 const AGENT_KEYS = parseKeyMap(process.env.AGENT_KEYS);
 const REVIEWER_KEYS = parseKeyMap(process.env.REVIEWER_KEYS);
@@ -21,27 +34,6 @@ const DATABASE_URL = process.env.DATABASE_URL;
 const INSPECTOR_URL = process.env.INSPECTOR_URL;
 const INSPECTOR_TOKEN = process.env.INSPECTOR_TOKEN;
 
-function parseKeyMap(value: string | undefined): Map<string, string> {
-  if (!value) return new Map();
-  const parsed: unknown = JSON.parse(value);
-  if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('Credential map must be a JSON object');
-  return new Map(Object.entries(parsed).filter((entry): entry is [string, string] => typeof entry[1] === 'string'));
-}
-function equalSecret(expected: string | undefined, actual: string | undefined): boolean {
-  if (!expected || !actual) return false;
-  const a = createHash('sha256').update(expected).digest();
-  const b = createHash('sha256').update(actual).digest();
-  return timingSafeEqual(a, b);
-}
-function jsonDepth(value: unknown, level = 0): number {
-  if (level > JSON_DEPTH_LIMIT) return level;
-  if (Array.isArray(value)) return Math.max(level, ...value.map((item) => jsonDepth(item, level + 1)));
-  if (typeof value === 'object' && value !== null) return Math.max(level, ...Object.values(value).map((item) => jsonDepth(item, level + 1)));
-  return level;
-}
-function safeString(value: unknown, max = 256): string | null {
-  return typeof value === 'string' && value.length > 0 && value.length <= max ? value : null;
-}
 async function bodyJson(req: IncomingMessage): Promise<Record<string, unknown>> {
   let body = '';
   for await (const chunk of req) {
@@ -65,95 +57,11 @@ function auth(req: IncomingMessage, map: Map<string, string>): string | null {
   for (const [id, secret] of map) if (equalSecret(secret, provided)) return id;
   return null;
 }
-function canonical(value: unknown): string {
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`).join(',')}}`;
-}
-function digest(value: unknown): string { return createHash('sha256').update(canonical(value)).digest('hex'); }
-function sign(secret: string, timestamp: string, body: Record<string, unknown>): string {
-  return createHmac('sha256', secret).update(`${timestamp}.${canonical(body)}`).digest('hex');
-}
-function scrub(value: unknown): unknown {
-  if (typeof value === 'string') {
-    return value
-      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[REDACTED_EMAIL]')
-      .replace(/\b(?:\d[ -]*?){13,19}\b/g, (candidate) => luhn(candidate.replace(/\D/g, '') ) ? '[REDACTED_CARD]' : candidate)
-      .replace(/\b(?:sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16})\b/g, '[REDACTED_SECRET]');
-  }
-  if (Array.isArray(value)) return value.map(scrub);
-  if (typeof value === 'object' && value !== null) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, scrub(child)]));
-  return value;
-}
-function scrubWithPaths(value: unknown, path = '$'): { value: unknown; paths: string[] } {
-  if (typeof value === 'string') {
-    const sanitized = scrub(value);
-    return { value: sanitized, paths: sanitized === value ? [] : [path] };
-  }
-  if (Array.isArray(value)) {
-    const paths: string[] = [];
-    const result = value.map((entry, index) => {
-      const item = scrubWithPaths(entry, `${path}[${index}]`); paths.push(...item.paths); return item.value;
-    });
-    return { value: result, paths };
-  }
-  if (typeof value === 'object' && value !== null) {
-    const paths: string[] = []; const result: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value)) {
-      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
-      const item = scrubWithPaths(entry, `${path}.${key}`); result[key] = item.value; paths.push(...item.paths);
-    }
-    return { value: result, paths };
-  }
-  return { value, paths: [] };
-}
-function changedPaths(original: unknown, sanitized: unknown, path = '$'): string[] {
-  if (Array.isArray(original) && Array.isArray(sanitized)) {
-    return original.flatMap((value, index) => changedPaths(value, sanitized[index], `${path}[${index}]`));
-  }
-  if (typeof original === 'object' && original !== null && !Array.isArray(original) && typeof sanitized === 'object' && sanitized !== null && !Array.isArray(sanitized)) {
-    const result: string[] = [];
-    for (const key of Object.keys(original)) {
-      if (key === '__proto__' || key === 'constructor' || key === 'prototype') continue;
-      result.push(...changedPaths((original as Record<string, unknown>)[key], (sanitized as Record<string, unknown>)[key], `${path}.${key}`));
-    }
-    return result;
-  }
-  return canonical(original) === canonical(sanitized) ? [] : [path];
-}
-function luhn(digits: string): boolean {
-  if (digits.length < 13 || digits.length > 19) return false;
-  let sum = 0; let doubleDigit = false;
-  for (let index = digits.length - 1; index >= 0; index -= 1) {
-    let digit = Number(digits[index]);
-    if (doubleDigit) { digit *= 2; if (digit > 9) digit -= 9; }
-    sum += digit; doubleDigit = !doubleDigit;
-  }
-  return sum % 10 === 0;
-}
 function mapDecision(decision: PolicyAction): 'ALLOW' | 'DENY' | 'REQUIRE_APPROVAL' {
   if (decision === 'allow') return 'ALLOW';
   if (decision === 'pause') return 'REQUIRE_APPROVAL';
   return 'DENY';
 }
-function deriveCostMicros(args: Record<string, unknown>): number {
-  const direct = args.amount_micros ?? args.cost_micros;
-  if (direct !== undefined) {
-    if (typeof direct !== 'number' || !Number.isSafeInteger(direct) || direct < 0) throw Object.assign(new Error('amount_micros must be a non-negative safe integer'), { statusCode: 400 });
-    return direct;
-  }
-  const amount = args.amount;
-  if (typeof amount === 'number' && Number.isFinite(amount)) {
-    const decimal = amount.toString();
-    if (!/^(?:0|[1-9]\d*)(?:\.\d{1,6})?$/.test(decimal)) throw Object.assign(new Error('Monetary amount must have at most six decimal places or use amount_micros'), { statusCode: 400 });
-    const [whole = '0', fraction = ''] = decimal.split('.');
-    const micros = BigInt(whole) * 1_000_000n + BigInt(fraction.padEnd(6, '0') || '0');
-    if (micros > BigInt(Number.MAX_SAFE_INTEGER)) throw Object.assign(new Error('Monetary amount exceeds supported exact range'), { statusCode: 400 });
-    return Number(micros);
-  }
-  return 0;
-}
-
 type Waiter = { resolve: (value: { status: string; args: unknown; reviewerNote: string | null }) => void; timer: NodeJS.Timeout };
 const waiters = new Map<string, Waiter>();
 const listeners = new Set<ServerResponse>();
@@ -345,7 +253,7 @@ const server = createServer(async (req, res) => {
       const inspectionError = await inspectExternalAction(toolName, args as Record<string, unknown>);
       if (inspectionError) decision = { ...decision, decision: 'veto', matchedRuleId: 'security-inspector', matchedRuleIds: ['security-inspector'], reason: inspectionError };
       let estimatedCost: number;
-      try { estimatedCost = deriveCostMicros(args as Record<string, unknown>); }
+      try { estimatedCost = resolveCostMicros(body, args as Record<string, unknown>); }
       catch (error) { send(res, 400, { error: error instanceof Error ? error.message : 'invalid_cost' }); return; }
       const total = BigInt(session.spent_micros) + BigInt(estimatedCost);
       const exceedsHardCap = total > BigInt(session.max_budget_micros);
@@ -551,12 +459,28 @@ const server = createServer(async (req, res) => {
   }
 });
 
-const demoHits = new Map<string, number[]>();
-const recovered = await pool.query("UPDATE action_requests SET status='TIMED_OUT',resolved_at=now(),reviewer_note='Gateway restarted; fail-closed recovery' WHERE status='PENDING' RETURNING id");
-if (recovered.rowCount) for (const item of recovered.rows) {
-  const client = await pool.connect();
-  try { await client.query('BEGIN'); await appendAudit(client, item.id as string, 'action.timed_out', { reason: 'gateway restart' }); await client.query('COMMIT'); }
-  catch (error) { await client.query('ROLLBACK'); throw error; } finally { client.release(); }
+const recovery = await pool.connect();
+try {
+  await recovery.query('BEGIN');
+  const recovered = await recovery.query(
+    "UPDATE action_requests SET status='TIMED_OUT',resolved_at=now(),reviewer_note='Gateway restarted; fail-closed recovery' WHERE status='PENDING' RETURNING id,session_id,estimated_cost_micros",
+  );
+  for (const item of recovered.rows) {
+    const action = item as { id: string; session_id: string; estimated_cost_micros: string };
+    await recovery.query(
+      'UPDATE sessions SET spent_micros=GREATEST(0,spent_micros-$1) WHERE id=$2',
+      [action.estimated_cost_micros, action.session_id],
+    );
+    await appendAudit(recovery, action.id, 'action.timed_out', {
+      reason: 'gateway restart',
+    });
+  }
+  await recovery.query('COMMIT');
+} catch (error) {
+  await recovery.query('ROLLBACK');
+  throw error;
+} finally {
+  recovery.release();
 }
 server.listen(PORT, '0.0.0.0');
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {

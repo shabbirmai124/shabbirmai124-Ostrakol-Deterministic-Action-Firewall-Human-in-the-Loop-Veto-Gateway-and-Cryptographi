@@ -12,7 +12,7 @@
     "build": "npm run build:packages && npm run build --workspace=@ostrakol/gateway && npm run build --workspace=@ostrakol/web && npm run build --workspace=@ostrakol/dashboard",
     "build:packages": "npm run build --workspace=@ostrakol/policy-engine && npm run build --workspace=@ostrakol/colophon && npm run build --workspace=@ostrakol/audit-chain && npm run build --workspace=@ostrakol/contracts && npm run build --workspace=@ostrakol/sdk && npm run build --workspace=@ostrakol/server && npm run build --workspace=ostrakol",
     "pretypecheck": "npm run build:packages",
-    "pretest": "npm run build:packages",
+    "pretest": "npm run build:packages && npm run build --workspace=@ostrakol/gateway",
     "test": "node --test packages/*/test/*.test.js apps/gateway/test/*.test.js",
     "benchmark:policy": "node benchmarks/policy-eval.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
