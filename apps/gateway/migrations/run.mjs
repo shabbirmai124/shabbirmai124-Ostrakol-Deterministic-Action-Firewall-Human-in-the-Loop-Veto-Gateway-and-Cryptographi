@@ -24,8 +24,17 @@ try {
   }
   const gatewayPassword = process.env.GATEWAY_DATABASE_PASSWORD;
   if (gatewayPassword) {
-    const escaped = gatewayPassword.replaceAll("'", "''");
-    await client.query(`ALTER ROLE ostrakol_gateway LOGIN PASSWORD '${escaped}'`);
+    await client.query('SELECT set_config($1,$2,true)', ['ostrakol.gateway_password', gatewayPassword]);
+    await client.query(`
+      DO $secure$
+      BEGIN
+        EXECUTE format(
+          'ALTER ROLE ostrakol_gateway LOGIN PASSWORD %L',
+          current_setting('ostrakol.gateway_password')
+        );
+      END
+      $secure$
+    `);
   }
 } finally {
   await client.query('SELECT pg_advisory_unlock(86211077)');

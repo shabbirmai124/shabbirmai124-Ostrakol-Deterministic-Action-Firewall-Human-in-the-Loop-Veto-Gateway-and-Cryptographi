@@ -39,3 +39,18 @@ The implementation validates JSON size and depth, signs agent requests, checks t
 ## Release gates
 
 Before production use: run container and E2E checks in a Docker-enabled environment, review the API and browser authentication design, pin and scan images, test backup/restore and credential rotation, add external signed audit anchoring, and obtain an independent security review.
+
+## OWASP agentic threat mapping
+
+| Threat | Ostrakol control | Remaining obligation |
+| --- | --- | --- |
+| ASI01 agent goal/identity abuse | Role-separated credentials, session ownership, signed requests | Identity provider integration and key rotation |
+| ASI02 tool misuse | Pure policy precedence and approval state machine | Organization-specific downstream authorization |
+| ASI03 privilege abuse | Least-privilege DB role and server-side secrets | Production secret vault and mTLS |
+| ASI04 supply chain | Dependency audit, pinned CI actions, container scans | SBOM signing and artifact attestations |
+| ASI05 cascading failures | Fail-closed inspector and gateway error handling | Shared timeout/outage controls across replicas |
+| ASI06 intent-memory abuse | Sanitized arguments and immutable audit payloads | Retention and agent memory isolation |
+| ASI07 unsafe code execution | Private SQL AST inspection and read-only SELECT policy | Controlled runtime sandbox for downstream tools |
+| ASI08 agentic reputation | Human approval, audit evidence, and kill switch | Independent reviewer operations policy |
+| ASI09 human automation bias | Structured risk, redacted fields, diff/edit modal, mandatory notes | Training and periodic reviewer calibration |
+| ASI10 MCP/tool metadata abuse | MCP metadata/body consistency checks and private inspector | MCP tool allowlists and signed tool manifests |

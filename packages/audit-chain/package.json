@@ -1,0 +1,27 @@
+{
+  "name": "@ostrakol/audit-chain",
+  "version": "1.0.0",
+  "description": "Public audit-chain package surface backed by the Colophon implementation.",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm test --workspace=@ostrakol/colophon"
+  },
+  "dependencies": {
+    "@ostrakol/colophon": "*"
+  },
+  "devDependencies": {
+    "@types/node": "^24.10.0",
+    "typescript": "^7.1.0"
+  },
+  "license": "MIT"
+}

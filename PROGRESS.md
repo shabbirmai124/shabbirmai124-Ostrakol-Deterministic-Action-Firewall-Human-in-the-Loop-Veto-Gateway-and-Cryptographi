@@ -2,28 +2,29 @@
 
 ## Delivery status
 
-The repository now contains the working TypeScript toolkit and an initial containerized gateway stack with a Python SDK/inspector, PostgreSQL schema, browser console, CI workflow, and E2E scenarios. The checked-in code is an initial V1 implementation; the list below distinguishes code that was run from stack checks blocked by the local Docker daemon.
+The repository contains the working TypeScript toolkit and the containerized gateway implementation with a Python SDK/inspector, PostgreSQL schema, browser console, CI workflow, and E2E scenarios. The list below distinguishes checks actually run from environment-dependent container validation.
 
 ## Verification performed
 
-- `npm run typecheck` — passed.
-- `npm run build` — passed.
-- `npm test` — 17 tests passed. On this Windows host set `TEMP` and `TMP` to the workspace first because the default temporary directory is denied by the managed environment.
+- `npm install` — passed; 69 packages are currently installed and audited with 0 vulnerabilities.
+- `npm run typecheck` — passed; package prebuild scripts ensure internal workspace declarations exist.
+- `npm run build` — passed for TypeScript packages and both web applications.
+- `npm test` — 17 tests passed.
+- `npm audit --omit=dev --audit-level=high` — 0 vulnerabilities reported.
 - Python Ruff (source and tests) — passed.
-- Python mypy strict — passed (4 source files).
-- Python Bandit — passed (no findings in 460 scanned lines).
-- Python pytest — 18 passed.
-- `npm audit --audit-level=high` — 0 vulnerabilities reported.
-- `uv run --project python pip-audit` — no known vulnerabilities reported for published dependencies; the three in-workspace packages are intentionally not looked up on PyPI.
-- `docker compose --env-file .env.example config -q` — passed; placeholders are sufficient for config parsing only and are not runnable secrets.
-- `docs/openapi.yaml` — parses as YAML.
-- `npm run benchmark:policy` — measured the local policy evaluator; methodology and output are in `docs/BENCHMARKS.md`.
-- The Docker engine is unavailable in this environment, so container builds, migrations against PostgreSQL, and Playwright E2E remain unverified here.
+- Python mypy strict — passed (5 source files).
+- Python Bandit — passed (no findings in 502 scanned lines).
+- Python pytest — 22 passed.
+- `uv run --project python pip-audit` — no published-package vulnerabilities found; the three in-workspace packages cannot be looked up on PyPI.
+- `npm run benchmark:policy` — measured 20,000 evaluations per scenario on Linux/Node 26.13.1; latest wrapper run measured 87,247 allow/s, 67,614 pause/s, and 101,128 veto/s.
+- The Docker daemon is reachable, but Docker Compose v2 and the standalone `docker-compose` command are unavailable; package installation for Compose requires system authorization.
+- Container builds, PostgreSQL migrations, seed execution, health checks, and Playwright E2E remain unverified.
+- `docs/openapi.yaml` — parsed successfully as OpenAPI 3.1 YAML.
 
 ## Remaining validation
 
 1. Copy `.env.example` to `.env`, replace every placeholder, and validate Compose configuration.
-2. With Docker Desktop running, build and start the services, verify migrations and health checks, then run the Playwright scenarios.
+2. Install Docker Compose v2 with system authorization, build and start the services, verify migrations and health checks, then run the Playwright scenarios.
 3. Review endpoint behavior against `docs/openapi.yaml` and address any drift before calling the API contract stable.
 
 ## Known V1 limits

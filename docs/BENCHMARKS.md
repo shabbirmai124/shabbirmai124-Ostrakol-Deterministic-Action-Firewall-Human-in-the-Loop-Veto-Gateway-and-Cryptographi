@@ -1,14 +1,14 @@
 # Benchmarks
 
-## Local policy evaluation sample
+## Local policy evaluation measurement
 
-Measured 2026-12-18 on Windows 10 x64, Intel Core i5-10400 @ 2.90 GHz (12 logical CPUs), Node v24.22.1. This benchmark ran 2,000 warmups and 20,000 timed calls per scenario against `policies/default.yaml` in one process.
+Measured 2026-12-18 on Linux 6.12.120, AMD EPYC 9V74, Node v26.13.1. This run used 2,000 warmups and 20,000 timed calls per scenario against `policies/default.yaml` in one process.
 
 | Scenario | Time for 20,000 evaluations | Throughput |
 | --- | ---: | ---: |
-| Allow | 189.20 ms | 105,708 evaluations/s |
-| Pause | 224.57 ms | 89,059 evaluations/s |
-| Veto | 160.31 ms | 124,756 evaluations/s |
+| Allow | 229.23 ms | 87,247 evaluations/s |
+| Pause | 295.80 ms | 67,614 evaluations/s |
+| Veto | 197.77 ms | 101,128 evaluations/s |
 
 Reproduce with `npm run build` followed by `npm run benchmark:policy`. This measures policy evaluation only. It excludes HTTP, PostgreSQL, inspector, networking, and reviewer wait time, so it is not a gateway capacity or production latency claim.
 

@@ -1,3 +1,4 @@
+from ostrakol_inspector.mcp_guard import inspect_mcp
 from ostrakol_inspector.service import inspect_sql, inspect_url
 
 
@@ -36,3 +37,27 @@ def test_url_requires_https() -> None:
 
 def test_url_rejects_embedded_credentials() -> None:
     assert inspect_url("https://user:pass@example.com", {"example.com"})["allowed"] is False
+
+
+def test_mcp_rejects_header_body_tool_desync() -> None:
+    assert inspect_mcp({"tool": "email.send"}, {"tool": "database.query"})["allowed"] is False
+
+
+def test_mcp_rejects_credentials_in_metadata() -> None:
+    result = inspect_mcp(
+        {"authorization": "Bearer secret"},
+        {"tool": "docs.read"},
+    )
+    assert result["allowed"] is False
+
+
+def test_mcp_rejects_trace_desync() -> None:
+    assert inspect_mcp({"trace_id": "trace-a"}, {"trace_id": "trace-b"})["allowed"] is False
+
+
+def test_mcp_consistent_request_allowed() -> None:
+    result = inspect_mcp(
+        {"tool": "docs.read", "trace_id": "trace-a"},
+        {"tool": "docs.read", "trace_id": "trace-a"},
+    )
+    assert result["allowed"] is True

@@ -2,6 +2,11 @@ node_modules/
 **/.venv/
 .venv/
 .uv-cache/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+__pycache__/
+*.py[cod]
 dist/
 build/
 .ostrakol/keys/*.key.pem
@@ -11,3 +16,4 @@ build/
 Thumbs.db
 .env
 .env.*
+!.env.example

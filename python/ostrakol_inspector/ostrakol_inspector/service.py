@@ -12,6 +12,8 @@ import sqlglot
 from sqlglot import exp
 from sqlglot.errors import ParseError
 
+from .mcp_guard import inspect_mcp
+
 MAX_BODY = 64 * 1024
 BLOCKED_NODE_NAMES = {
     "Drop",
@@ -149,6 +151,12 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/inspect/url" and isinstance(data.get("url"), str):
                 self._send(200, inspect_url(data["url"], self.domain_allowlist))
                 return
+            if self.path == "/inspect/mcp":
+                metadata = data.get("metadata")
+                body = data.get("body")
+                if isinstance(metadata, dict) and isinstance(body, dict):
+                    self._send(200, inspect_mcp(metadata, body))
+                    return
             self._send(400, {"error": "invalid_inspection_request"})
         except (ValueError, json.JSONDecodeError):
             self._send(400, {"error": "malformed_json"})
