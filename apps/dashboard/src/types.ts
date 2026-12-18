@@ -85,8 +85,18 @@ export interface PolicyDocument {
   default_action: PolicyAction;
   timeout_ms: number;
   timeout_action: 'veto' | 'allow';
+  max_session_micros?: number;
   rules: PolicyRule[];
   policyHash: string;
+}
+
+export interface ProposeEvaluationResult {
+  runId: string;
+  decision: PolicyAction;
+  matchedRuleId: string | null;
+  severity: PolicySeverity;
+  reason: string;
+  matchedConditions: string[];
 }
 
 export interface HealthInfo {

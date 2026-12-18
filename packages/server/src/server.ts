@@ -4,6 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, resolve } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
+  evaluatePolicy,
   hashCanonical,
   parsePolicyYaml,
   replayAuditChain,
@@ -63,6 +64,9 @@ const MIME_TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
   '.ico': 'image/x-icon',
 };
 
@@ -528,6 +532,96 @@ export class OstrakonGateServer {
     return { runId, started: true };
   }
 
+  private proposeToolCall(input: {
+    tool: string;
+    args: Record<string, unknown>;
+    agentId?: string;
+    environment?: string;
+  }) {
+    const runId = `run_eval_${randomUUID().replace(/-/g, '').slice(0, 8)}`;
+    const agentId = input.agentId?.trim() || 'enterprise-eval-agent';
+    const environment = input.environment?.trim() || 'production';
+
+    const preview = evaluatePolicy(this.activePolicy, {
+      tool: input.tool,
+      args: input.args,
+      agentId,
+      environment,
+      runId,
+    });
+
+    const simPromise = (async () => {
+      const client = await createOstrakol({
+        policy: this.activePolicy,
+        ledger: this.ledger,
+        agentId,
+        environment,
+        framework: 'ostrakol-console',
+        model: 'interactive-proposer',
+        gateHandler: async (shard) => {
+          this.registerShard(shard);
+          const resolved = await this.waitForShard(shard.id, shard.timeoutMs);
+          if (!resolved || resolved.status === 'timed_out') {
+            return {
+              verdict: 'timed_out',
+              reviewer: 'ostrakon-timeout-guard',
+              reason: resolved?.verdictReason ?? 'Timed out awaiting verdict',
+            };
+          }
+          return {
+            verdict: resolved.status === 'approved' ? 'approved' : 'vetoed',
+            reviewer: resolved.reviewer,
+            reason: resolved.verdictReason,
+          };
+        },
+      });
+
+      const broadcastRecent = (sinceSeq: number): number => {
+        const { entries } = this.ledger.readAllFromJsonl();
+        for (const e of entries) {
+          if (e.seq > sinceSeq) {
+            this.broadcast('colophon.appended', e);
+            sinceSeq = e.seq;
+          }
+        }
+        return sinceSeq;
+      };
+
+      let cursorSeq = this.ledger.readAllFromJsonl().entries.at(-1)?.seq ?? -1;
+      await client.startRun(runId);
+      cursorSeq = broadcastRecent(cursorSeq);
+
+      try {
+        await client.executeToolCall({
+          runId,
+          tool: input.tool,
+          args: input.args,
+          execute: () => ({ simulated: true, tool: input.tool, status: 'executed' }),
+        });
+      } catch {
+        // Veto / timeout errors are expected policy outcomes recorded in Colophon
+      }
+      cursorSeq = broadcastRecent(cursorSeq);
+
+      await client.finishRun(runId, { seal: false, summary: { tool: input.tool, decision: preview.decision } });
+      broadcastRecent(cursorSeq);
+    })();
+
+    this.activeSimulations.add(simPromise);
+    void simPromise.finally(() => {
+      this.activeSimulations.delete(simPromise);
+    });
+
+    return {
+      runId,
+      decision: preview.decision,
+      matchedRuleId: preview.matchedRuleId,
+      severity: preview.severity,
+      reason: preview.reason,
+      matchedConditions: preview.matchedConditions,
+    };
+  }
+
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
@@ -543,7 +637,12 @@ export class OstrakonGateServer {
     const pathname = reqUrl.pathname;
 
     try {
-      if (pathname === '/api/health' && req.method === 'GET') {
+      if (pathname === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+        if (req.method === 'HEAD') {
+          res.writeHead(200, { 'content-type': 'application/json; charset=utf-8' });
+          res.end();
+          return;
+        }
         const verification = this.ledger.verify(this.publicKeyPem);
         return this.json(res, 200, {
           ok: true,
@@ -710,6 +809,28 @@ export class OstrakonGateServer {
         return this.json(res, 202, result);
       }
 
+      if (pathname === '/api/gate/propose' && req.method === 'POST') {
+        const body = (await this.readJsonBody(req)) as {
+          tool?: unknown;
+          args?: unknown;
+          agentId?: unknown;
+          environment?: unknown;
+        };
+        if (typeof body.tool !== 'string' || !body.tool.trim()) {
+          return this.json(res, 400, { error: 'tool field must be a non-empty string' });
+        }
+        if (body.args !== undefined && (typeof body.args !== 'object' || body.args === null || Array.isArray(body.args))) {
+          return this.json(res, 400, { error: 'args must be a JSON object' });
+        }
+        const result = this.proposeToolCall({
+          tool: body.tool.trim(),
+          args: (body.args as Record<string, unknown>) ?? {},
+          agentId: typeof body.agentId === 'string' ? body.agentId : undefined,
+          environment: typeof body.environment === 'string' ? body.environment : undefined,
+        });
+        return this.json(res, 202, result);
+      }
+
       if (pathname.startsWith('/api/')) {
         return this.json(res, 404, { error: `Unknown endpoint: ${req.method} ${pathname}` });
       }
@@ -750,8 +871,15 @@ export class OstrakonGateServer {
 
     const ext = extname(fileToServe);
     const mime = MIME_TYPES[ext] ?? 'application/octet-stream';
+    const cacheControl =
+      ext === '.html'
+        ? 'no-cache, no-store, must-revalidate'
+        : cleanPath.startsWith('/assets/')
+          ? 'public, max-age=31536000, immutable'
+          : 'public, max-age=3600';
     res.writeHead(200, {
       'content-type': mime,
+      'cache-control': cacheControl,
       'x-content-type-options': 'nosniff',
     });
     res.end(readFileSync(fileToServe));

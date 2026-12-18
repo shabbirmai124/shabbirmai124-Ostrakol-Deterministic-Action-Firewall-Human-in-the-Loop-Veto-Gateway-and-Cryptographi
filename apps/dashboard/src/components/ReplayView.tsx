@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Check, GitCompareArrows, Play, Shield } from 'lucide-react';
 import type { ReplayReport } from '../types.ts';
 
@@ -6,14 +6,35 @@ interface ReplayViewProps {
   activeYaml: string;
   defaultYaml: string;
   strictYaml: string;
+  entriesCount: number;
   onRunReplay: (policyYaml: string) => Promise<{ report: ReplayReport }>;
   onActivatePolicy: (policyYaml: string) => Promise<void>;
+}
+
+function decisionTagClass(decision: string): string {
+  if (decision === 'veto') return 'state-tag state-solid';
+  if (decision === 'pause') return 'state-tag state-outline';
+  return 'state-tag state-muted';
+}
+
+function parseYamlHeaderMeta(yaml: string): { name: string; defaultAction: string; timeoutMs: string; ruleCount: number } {
+  const nameMatch = /^\s*name:\s*["']?([^\s"'\n]+)["']?/m.exec(yaml);
+  const defaultMatch = /^\s*default_action:\s*["']?([^\s"'\n]+)["']?/m.exec(yaml);
+  const timeoutMatch = /^\s*timeout_ms:\s*(\d+)/m.exec(yaml);
+  const ruleMatches = yaml.match(/^\s*-\s+id:/gm);
+  return {
+    name: nameMatch?.[1] ?? 'candidate-policy',
+    defaultAction: (defaultMatch?.[1] ?? 'allow').toUpperCase(),
+    timeoutMs: timeoutMatch?.[1] ? `${Math.round(Number(timeoutMatch[1]) / 1000)}s` : '—',
+    ruleCount: ruleMatches?.length ?? 0,
+  };
 }
 
 export function ReplayView({
   activeYaml,
   defaultYaml,
   strictYaml,
+  entriesCount,
   onRunReplay,
   onActivatePolicy,
 }: ReplayViewProps) {
@@ -28,6 +49,8 @@ export function ReplayView({
       setYamlText(strictYaml);
     }
   }, [strictYaml, yamlText]);
+
+  const yamlMeta = useMemo(() => parseYamlHeaderMeta(yamlText), [yamlText]);
 
   const runReplay = async () => {
     setBusy(true);
@@ -57,11 +80,38 @@ export function ReplayView({
   };
 
   return (
-    <div style={{ display: 'grid', gap: 18 }}>
+    <div style={{ display: 'grid', gap: 20 }}>
+      <div className="kpi-grid" style={{ marginBottom: 0 }}>
+        <div className="kpi-cell">
+          <div className="kpi-label">Candidate Policy</div>
+          <div className="kpi-value" style={{ fontSize: 18, paddingTop: 4 }}>
+            {yamlMeta.name}
+          </div>
+          <div className="kpi-meta">Target simulation spec</div>
+        </div>
+        <div className="kpi-cell">
+          <div className="kpi-label">Candidate Rules</div>
+          <div className="kpi-value">{yamlMeta.ruleCount}</div>
+          <div className="kpi-meta">Deterministic matchers</div>
+        </div>
+        <div className="kpi-cell">
+          <div className="kpi-label">Default Fallback</div>
+          <div className="kpi-value" style={{ fontSize: 18, paddingTop: 4 }}>
+            {yamlMeta.defaultAction}
+          </div>
+          <div className="kpi-meta">Timeout: {yamlMeta.timeoutMs}</div>
+        </div>
+        <div className="kpi-cell">
+          <div className="kpi-label">Ledger Scope</div>
+          <div className="kpi-value">{entriesCount}</div>
+          <div className="kpi-meta">Historical Colophon entries</div>
+        </div>
+      </div>
+
       <div className="panel">
         <div className="panel-header">
           <h2 className="panel-title">
-            <GitCompareArrows size={18} color="var(--ostrakon)" /> Deterministic Policy Replay Simulator
+            <GitCompareArrows size={17} /> Deterministic Policy Replay Simulator
           </h2>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className="btn btn-sm" onClick={() => setYamlText(strictYaml)}>
@@ -70,8 +120,8 @@ export function ReplayView({
             <button className="btn btn-sm" onClick={() => setYamlText(defaultYaml)}>
               Load default.yaml
             </button>
-            <button className="btn btn-sm" disabled={busy} onClick={() => void activate()}>
-              {activatedToast ? <Check size={13} color="var(--emerald)" /> : <Shield size={13} />}
+            <button className="btn btn-sm btn-outline-strong" disabled={busy} onClick={() => void activate()}>
+              {activatedToast ? <Check size={13} /> : <Shield size={13} />}
               {activatedToast ? 'Policy Activated' : 'Set as Live Gate Policy'}
             </button>
             <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => void runReplay()}>
@@ -80,7 +130,7 @@ export function ReplayView({
           </div>
         </div>
 
-        <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+        <p style={{ margin: '0 0 12px', fontSize: 13, color: 'var(--text-secondary)' }}>
           Equivalent to <code>ostrakol replay --policy ./strict.yaml</code>. Evaluates every historical tool call
           in the SHA-256 Colophon ledger against the candidate policy below without triggering side effects.
         </p>
@@ -90,39 +140,34 @@ export function ReplayView({
           value={yamlText}
           onChange={(e) => setYamlText(e.target.value)}
           spellCheck={false}
+          aria-label="Candidate policy YAML"
         />
 
         {error && (
-          <div className="code-block" style={{ marginTop: 12, borderColor: 'rgba(239, 68, 68, 0.5)', color: '#fca5a5' }}>
+          <div className="alert-box" style={{ marginTop: 12 }}>
             {error}
           </div>
         )}
       </div>
 
       {report && (
-        <div style={{ display: 'grid', gap: 16 }}>
-          <div className="kpi-grid">
-            <div className="kpi-card">
+        <div style={{ display: 'grid', gap: 20 }}>
+          <div className="kpi-grid" style={{ marginBottom: 0 }}>
+            <div className="kpi-cell">
               <div className="kpi-label">Calls Replayed</div>
               <div className="kpi-value">{report.totalToolCalls}</div>
             </div>
-            <div className="kpi-card">
+            <div className="kpi-cell">
               <div className="kpi-label">Policy Drift Detected</div>
-              <div className="kpi-value" style={{ color: report.driftedCount > 0 ? 'var(--amber)' : 'var(--emerald)' }}>
-                {report.driftedCount}
-              </div>
+              <div className="kpi-value">{report.driftedCount}</div>
             </div>
-            <div className="kpi-card">
+            <div className="kpi-cell">
               <div className="kpi-label">Newly Vetoed</div>
-              <div className="kpi-value" style={{ color: 'var(--crimson)' }}>
-                +{report.newlyVetoed}
-              </div>
+              <div className="kpi-value">+{report.newlyVetoed}</div>
             </div>
-            <div className="kpi-card">
+            <div className="kpi-cell">
               <div className="kpi-label">Newly Paused</div>
-              <div className="kpi-value" style={{ color: 'var(--ostrakon)' }}>
-                +{report.newlyPaused}
-              </div>
+              <div className="kpi-value">+{report.newlyPaused}</div>
             </div>
           </div>
 
@@ -131,14 +176,14 @@ export function ReplayView({
               <h3 className="panel-title">
                 Replay Diff — <span className="mono">{report.policyName}</span>
               </h3>
-              <span className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+              <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
                 policyHash: {report.policyHash.slice(0, 18)}…
               </span>
             </div>
 
             {report.items.length === 0 ? (
               <p style={{ color: 'var(--text-muted)', margin: 0 }}>
-                No recorded tool calls found in the Colophon ledger yet. Launch the live agent scenario first!
+                No recorded tool calls found in the Colophon ledger yet. Launch the live agent scenario first.
               </p>
             ) : (
               <div className="table-wrap">
@@ -160,11 +205,15 @@ export function ReplayView({
                           {item.tool}
                         </td>
                         <td>
-                          <span className={`badge badge-${item.originalDecision}`}>{item.originalDecision}</span>
+                          <span className={decisionTagClass(item.originalDecision)}>
+                            {item.originalDecision.toUpperCase()}
+                          </span>
                           <span style={{ margin: '0 6px', color: 'var(--text-muted)' }}>→</span>
-                          <span className={`badge badge-${item.replayedDecision}`}>{item.replayedDecision}</span>
+                          <span className={decisionTagClass(item.replayedDecision)}>
+                            {item.replayedDecision.toUpperCase()}
+                          </span>
                           {item.drifted && (
-                            <span className="badge badge-high" style={{ marginLeft: 8 }}>
+                            <span className="state-tag state-solid" style={{ marginLeft: 8 }}>
                               DRIFT
                             </span>
                           )}

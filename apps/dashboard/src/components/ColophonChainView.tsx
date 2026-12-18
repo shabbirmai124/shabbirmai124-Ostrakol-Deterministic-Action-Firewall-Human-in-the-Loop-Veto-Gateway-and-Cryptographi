@@ -1,5 +1,15 @@
 import { Fragment, useState } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, ChevronRight, Lock, Search, Stamp, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Lock,
+  Search,
+  Stamp,
+  X,
+} from 'lucide-react';
 import type { ColophonEntry, VerificationReport } from '../types.ts';
 
 interface ColophonChainViewProps {
@@ -10,20 +20,22 @@ interface ColophonChainViewProps {
   onSimulateTamper: () => Promise<{ tamperedSeq: number; tamperedEventType: string; report: VerificationReport }>;
 }
 
-function badgeTone(entry: ColophonEntry): string {
-  if (entry.eventType === 'tool.blocked') return 'badge-veto';
-  if (entry.eventType === 'ostrakon.paused') return 'badge-pause';
-  if (entry.eventType === 'colophon.sealed') return 'badge-approved';
+function eventTagClass(entry: ColophonEntry): string {
+  if (entry.eventType === 'tool.blocked' || entry.eventType === 'colophon.sealed') {
+    return 'state-tag state-solid';
+  }
+  if (entry.eventType === 'ostrakon.paused') {
+    return 'state-tag state-outline';
+  }
   if (entry.eventType === 'ostrakon.verdict') {
-    return entry.payload?.verdict === 'approved' ? 'badge-approved' : 'badge-veto';
+    return entry.payload?.verdict === 'approved' ? 'state-tag state-solid' : 'state-tag state-outline';
   }
   if (entry.eventType === 'policy.evaluated') {
     const d = String(entry.payload?.decision ?? '');
-    if (d === 'veto') return 'badge-veto';
-    if (d === 'pause') return 'badge-pause';
-    if (d === 'allow') return 'badge-allow';
+    if (d === 'veto') return 'state-tag state-solid';
+    if (d === 'pause') return 'state-tag state-outline';
   }
-  return 'badge-info';
+  return 'state-tag state-muted';
 }
 
 export function ColophonChainView({
@@ -77,25 +89,78 @@ export function ColophonChainView({
     }
   };
 
+  const handleExportProof = () => {
+    const bundle = {
+      exportedAt: new Date().toISOString(),
+      verification,
+      entries,
+    };
+    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `ostrakol-colophon-proof-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
-    <div style={{ display: 'grid', gap: 18 }}>
-      <div className="panel" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 14, flexWrap: 'wrap' }}>
+    <div style={{ display: 'grid', gap: 20 }}>
+      <div className="kpi-grid" style={{ marginBottom: 0 }}>
+        <div className="kpi-cell">
+          <div className="kpi-label">Chain Entries</div>
+          <div className="kpi-value">{verification?.totalEntries ?? entries.length}</div>
+          <div className="kpi-meta">Append-only SHA-256</div>
+        </div>
+        <div className="kpi-cell">
+          <div className="kpi-label">Ed25519 Signatures</div>
+          <div className="kpi-value">{verification?.verifiedSignatures ?? 0}</div>
+          <div className="kpi-meta">Cryptographically attested</div>
+        </div>
+        <div className="kpi-cell">
+          <div className="kpi-label">Merkle Seals</div>
+          <div className="kpi-value">{verification?.sealsVerified ?? 0}</div>
+          <div className="kpi-meta">Verified checkpoints</div>
+        </div>
+        <div className="kpi-cell">
+          <div className="kpi-label">Chain Status</div>
+          <div className="kpi-value" style={{ fontSize: 20, paddingTop: 4 }}>
+            {verification ? (verification.valid ? 'INTACT' : 'VIOLATION') : 'CHECKING'}
+          </div>
+          <div className="kpi-meta mono">
+            {verification?.tailHash ? `Tail ${verification.tailHash.slice(0, 12)}…` : 'Awaiting genesis'}
+          </div>
+        </div>
+      </div>
+
+      <div
+        className="panel"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           {verification?.valid ? (
-            <CheckCircle2 size={24} color="var(--emerald)" />
+            <CheckCircle2 size={22} color="var(--text-primary)" />
           ) : (
-            <AlertTriangle size={24} color="var(--crimson)" />
+            <AlertTriangle size={22} color="var(--text-primary)" />
           )}
           <div>
-            <div style={{ fontWeight: 700, fontSize: 15 }}>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 15 }}>
               {verification?.valid
                 ? 'Colophon Cryptographic Chain Verified Intact'
                 : 'Cryptographic Integrity Violation Detected'}
             </div>
-            <div className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-              {verification
-                ? `${verification.totalEntries} entries · ${verification.verifiedSignatures} Ed25519 sigs · ${verification.sealsVerified} Merkle seals · Tail ${verification.tailHash?.slice(0, 16) ?? 'none'}…`
-                : 'Checking ledger...'}
+            <div className="meta-line mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              {verification ? (
+                <>
+                  <span>Head {verification.headHash?.slice(0, 14) ?? 'none'}…</span>
+                  <span className="meta-sep" aria-hidden="true">·</span>
+                  <span>Tail {verification.tailHash?.slice(0, 14) ?? 'none'}…</span>
+                  <span className="meta-sep" aria-hidden="true">·</span>
+                  <span>Checked {new Date(verification.checkedAt).toLocaleTimeString()}</span>
+                </>
+              ) : (
+                'Checking ledger...'
+              )}
             </div>
           </div>
         </div>
@@ -103,26 +168,29 @@ export function ColophonChainView({
           <button className="btn btn-sm" onClick={() => void onVerify()}>
             <Lock size={13} /> Verify SHA-256 Chain
           </button>
-          <button className="btn btn-sm btn-approve" disabled={busy || entries.length === 0} onClick={() => void handleSeal()}>
+          <button className="btn btn-sm btn-primary" disabled={busy || entries.length === 0} onClick={() => void handleSeal()}>
             <Stamp size={13} /> Seal Colophon Emblem
           </button>
-          <button className="btn btn-sm btn-veto" disabled={busy || entries.length === 0} onClick={() => void handleTamper()}>
+          <button className="btn btn-sm btn-outline-strong" disabled={busy || entries.length === 0} onClick={() => void handleTamper()}>
             <AlertTriangle size={13} /> Test 1-Byte Tamper Proof
+          </button>
+          <button className="btn btn-sm" disabled={entries.length === 0} onClick={handleExportProof}>
+            <Download size={13} /> Export Proof JSON
           </button>
         </div>
       </div>
 
       {tamperSimulation && (
-        <div className="panel" style={{ borderColor: 'rgba(239, 68, 68, 0.5)', background: 'rgba(239, 68, 68, 0.08)' }}>
+        <div className="alert-box">
           <div className="panel-header" style={{ marginBottom: 8 }}>
-            <div style={{ fontWeight: 700, color: '#fca5a5', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <div style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: 8 }}>
               <AlertTriangle size={16} /> Non-Destructive Tamper Simulation Caught Forgery at seq #{tamperSimulation.tamperedSeq} ({tamperSimulation.tamperedEventType})
             </div>
             <button className="btn btn-sm" onClick={() => setTamperSimulation(null)}>
               <X size={13} /> Dismiss
             </button>
           </div>
-          <p style={{ margin: '0 0 8px', fontSize: 12.5, color: 'var(--text-secondary)' }}>
+          <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--text-secondary)' }}>
             Simulated a 1-field mutation in an in-memory clone of the ledger (your live <code>colophon.jsonl</code> remains untouched and verified):
           </p>
           {tamperSimulation.report.issues.map((issue, idx) => (
@@ -143,12 +211,14 @@ export function ColophonChainView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter by tool, runId, agent, or SHA-256 hash..."
+              aria-label="Filter ledger entries"
             />
             <select
               className="input"
               style={{ maxWidth: 200 }}
               value={eventFilter}
               onChange={(e) => setEventFilter(e.target.value)}
+              aria-label="Filter by event type"
             >
               <option value="">All event types</option>
               <option value="colophon.genesis">colophon.genesis</option>
@@ -171,12 +241,12 @@ export function ColophonChainView({
           <table className="data-table">
             <thead>
               <tr>
-                <th style={{ width: 64 }}>Seq</th>
+                <th style={{ width: 68 }}>Seq</th>
                 <th>Event</th>
                 <th>Tool / Subject</th>
                 <th>Run &amp; Agent</th>
                 <th>SHA-256 Chain Link</th>
-                <th style={{ width: 90 }}>Proof</th>
+                <th style={{ width: 96 }}>Proof</th>
               </tr>
             </thead>
             <tbody>
@@ -193,24 +263,24 @@ export function ColophonChainView({
                         #{entry.seq}
                       </td>
                       <td>
-                        <span className={`badge ${badgeTone(entry)}`}>{entry.eventType}</span>
+                        <span className={eventTagClass(entry)}>{entry.eventType}</span>
                       </td>
-                      <td className="mono" style={{ color: '#fff' }}>
+                      <td className="mono" style={{ fontWeight: 500 }}>
                         {tool}
                         {entry.payload?.decision ? (
-                          <span style={{ marginLeft: 8, fontSize: 11, color: 'var(--text-muted)' }}>
+                          <span style={{ marginLeft: 8, fontSize: 11.5, color: 'var(--text-muted)' }}>
                             [{String(entry.payload.decision)}]
                           </span>
                         ) : null}
                       </td>
                       <td>
-                        <div style={{ fontSize: 12 }}>{entry.actor.agentId}</div>
-                        <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        <div style={{ fontSize: 12.5 }}>{entry.actor.agentId}</div>
+                        <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
                           {entry.runId}
                         </div>
                       </td>
-                      <td className="mono" style={{ fontSize: 11 }}>
-                        <div style={{ color: 'var(--emerald)' }}>hash: {entry.entryHash.slice(0, 14)}…</div>
+                      <td className="mono" style={{ fontSize: 11.5 }}>
+                        <div style={{ color: 'var(--text-primary)' }}>hash: {entry.entryHash.slice(0, 14)}…</div>
                         <div style={{ color: 'var(--text-muted)' }}>prev: {entry.prevHash.slice(0, 14)}…</div>
                       </td>
                       <td>
@@ -222,8 +292,8 @@ export function ColophonChainView({
                     </tr>
                     {isOpen && (
                       <tr>
-                        <td colSpan={6} style={{ background: 'var(--bg-code)', padding: 14 }}>
-                          <div style={{ display: 'grid', gap: 8 }}>
+                        <td colSpan={6} style={{ background: 'var(--bg-subtle)', padding: 16 }}>
+                          <div style={{ display: 'grid', gap: 10 }}>
                             <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
                               <div>id: {entry.id} · timestamp: {entry.timestamp}</div>
                               <div>entryHash: {entry.entryHash}</div>
@@ -247,14 +317,14 @@ export function ColophonChainView({
         <div className="modal-backdrop" onClick={() => setSealModalStamp(null)}>
           <div className="modal-card" onClick={(e) => e.stopPropagation()}>
             <div className="panel-header">
-              <h3 className="panel-title" style={{ color: 'var(--emerald)' }}>
-                <Stamp size={18} /> Archival Colophon Seal Appended
+              <h3 className="panel-title">
+                <Stamp size={17} /> Archival Colophon Seal Appended
               </h3>
-              <button className="btn btn-sm" onClick={() => setSealModalStamp(null)}>
+              <button className="btn btn-sm" onClick={() => setSealModalStamp(null)} aria-label="Close modal">
                 <X size={14} />
               </button>
             </div>
-            <pre className="code-block" style={{ color: '#6ee7b7', fontSize: 12 }}>
+            <pre className="code-block" style={{ fontSize: 12 }}>
               {sealModalStamp}
             </pre>
           </div>

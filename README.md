@@ -2,6 +2,8 @@
 
 **Deterministic action firewall, human-in-the-loop veto gateway, and cryptographic audit trail for autonomous AI agents.**
 
+![Ostrakol Deterministic Action Firewall and Cryptographic Audit Architecture](docs/assets/ostrakol-banner.jpg)
+
 Ostrakol is a security boundary between an AI agent and a tool it proposes to execute. The agent proposes an action and receives only a verified decision; the gateway validates identity and signatures, evaluates the deterministic policy engine, inspects sensitive SQL/URL operations, atomically records evidence, and permits execution only after approval when required.
 
 > Ostrakol does not certify regulatory compliance. It is a local-first engineering system and a deployment foundation. Production use requires organization-specific identity, networking, anchoring, and incident controls.
