@@ -468,6 +468,17 @@ export function App() {
               </span>
             </div>
           )}
+          <div className="telemetry-row" style={{ marginTop: 2 }}>
+            <span className="telemetry-key">Maintainer</span>
+            <a
+              href="mailto:shabbirmia520@gmail.com"
+              className="telemetry-val"
+              title="Md Shabbir Mia — shabbirmia520@gmail.com"
+              style={{ color: 'var(--text-primary)', textDecoration: 'none' }}
+            >
+              Md Shabbir Mia
+            </a>
+          </div>
         </div>
       </aside>
 

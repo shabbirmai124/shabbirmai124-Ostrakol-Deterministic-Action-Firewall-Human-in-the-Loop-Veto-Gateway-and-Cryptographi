@@ -4,7 +4,7 @@ Ostrakol is an initial V1 implementation, not a certified security product. Run 
 
 ## Reporting a vulnerability
 
-Do not publish secrets, exploit details, or unpatched vulnerabilities in public issues. Contact the repository owner privately with the affected version, impact, and a minimal reproduction. Rotate any credentials that may have been exposed. No public disclosure SLA is currently promised.
+Do not publish secrets, exploit details, or unpatched vulnerabilities in public issues. Contact the maintainer privately — **Md Shabbir Mia** ([shabbirmia520@gmail.com](mailto:shabbirmia520@gmail.com)) — with the affected version, impact, and a minimal reproduction. Rotate any credentials that may have been exposed. No public disclosure SLA is currently promised.
 
 ## Operational requirements
 

@@ -109,6 +109,7 @@ export function exportComplianceMarkdown(params: {
     '# Ostrakol Executive Governance & Assurance Report',
     '',
     `Generated: ${new Date().toISOString()}`,
+    `Author & Contact: Md Shabbir Mia <shabbirmia520@gmail.com>`,
     '',
     '## 1. Executive Summary',
     '',

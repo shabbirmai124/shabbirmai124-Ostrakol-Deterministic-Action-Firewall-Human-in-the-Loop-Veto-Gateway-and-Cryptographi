@@ -2,6 +2,8 @@
 
 **Deterministic action firewall, human-in-the-loop veto gateway, and cryptographic audit trail for autonomous AI agents.**
 
+*Author & Maintainer: **Md Shabbir Mia** ([shabbirmia520@gmail.com](mailto:shabbirmia520@gmail.com))*
+
 ![Ostrakol Deterministic Action Firewall and Cryptographic Audit Architecture](docs/assets/ostrakol-banner.jpg)
 
 Ostrakol is a security boundary between an AI agent and a tool it proposes to execute. The agent proposes an action and receives only a verified decision; the gateway validates identity and signatures, evaluates the deterministic policy engine, inspects sensitive SQL/URL operations, atomically records evidence, and permits execution only after approval when required.
@@ -876,3 +878,11 @@ Avoid posting logs or request captures containing credentials, tokens, raw argum
 For a code change, first read `AGENTS.md`, `SPEC.md`, and `PROGRESS.md`. Keep API/database contracts consistent with [docs/openapi.yaml](docs/openapi.yaml). Add focused adversarial tests for changed security behavior, run the smallest relevant test set, and then run workspace typecheck/build/tests when touching shared packages or gateway code. For Python changes, run the corresponding Ruff, mypy, Bandit, and pytest checks. Refresh the progress ledger only with commands actually run, update this README when setup or behavior changes, and never describe unavailable container/E2E checks as passing.
 
 The CI workflow is in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Architecture rationale is recorded in [docs/ADRs](docs/ADRs). Benchmarks in [docs/BENCHMARKS.md](docs/BENCHMARKS.md) are measured for their documented environment and scope; they are not end-to-end service performance claims.
+
+## Author & Contact
+
+- **Name**: Md Shabbir Mia
+- **Email**: [shabbirmia520@gmail.com](mailto:shabbirmia520@gmail.com)
+- **License**: [MIT](LICENSE)
+- **Security Disclosures**: See [SECURITY.md](SECURITY.md) — report vulnerabilities privately to `shabbirmia520@gmail.com`.
+

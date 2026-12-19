@@ -28,5 +28,9 @@
   "engines": {
     "node": ">=22.5.0"
   },
+  "author": {
+    "name": "Md Shabbir Mia",
+    "email": "shabbirmia520@gmail.com"
+  },
   "license": "MIT"
 }
