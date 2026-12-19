@@ -5,6 +5,7 @@ import {
   ChevronRight,
   Clock,
   Play,
+  Search,
   Send,
   ShieldAlert,
   ShieldCheck,
@@ -103,16 +104,20 @@ function PendingShardCard({
   const [reviewer, setReviewer] = useState('security-lead@ostrakol');
   const [reason, setReason] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [verdictError, setVerdictError] = useState<string | null>(null);
 
   const submit = async (verdict: 'approved' | 'vetoed') => {
     setSubmitting(true);
+    setVerdictError(null);
     try {
       await onVerdict(
         shard.id,
         verdict,
-        reviewer,
-        reason || (verdict === 'approved' ? 'Approved via Ostrakon Gate UI' : 'Vetoed via Ostrakon Gate UI'),
+        reviewer.trim() || 'security-lead@ostrakol',
+        reason.trim() || (verdict === 'approved' ? 'Approved via Ostrakon Gate UI' : 'Vetoed via Ostrakon Gate UI'),
       );
+    } catch (err) {
+      setVerdictError(err instanceof Error ? err.message : 'Unable to submit verdict');
     } finally {
       setSubmitting(false);
     }
@@ -180,6 +185,12 @@ function PendingShardCard({
           </button>
         </div>
       </div>
+
+      {verdictError && (
+        <div className="alert-box" style={{ marginTop: 12, fontSize: 13 }}>
+          <strong>Verdict rejected:</strong> {verdictError}
+        </div>
+      )}
     </div>
   );
 }
@@ -206,7 +217,11 @@ export function OstrakonGateView({
   demoRunning,
 }: OstrakonGateViewProps) {
   const [historyFilter, setHistoryFilter] = useState<'all' | 'approved' | 'vetoed' | 'timed_out'>('all');
+  const [historySearch, setHistorySearch] = useState('');
   const [expandedShardId, setExpandedShardId] = useState<string | null>(null);
+  const [confirmVetoAll, setConfirmVetoAll] = useState(false);
+  const [vetoAllBusy, setVetoAllBusy] = useState(false);
+  const [vetoAllError, setVetoAllError] = useState<string | null>(null);
 
   // Interactive Policy Firewall Sandbox state
   const [toolName, setToolName] = useState('stripe.refund');
@@ -220,8 +235,34 @@ export function OstrakonGateView({
 
   const pending = shards.filter((s) => s.status === 'pending');
   const history = shards.filter((s) => s.status !== 'pending');
-  const filteredHistory =
-    historyFilter === 'all' ? history : history.filter((s) => s.status === historyFilter);
+  const filteredHistory = history.filter((s) => {
+    if (historyFilter !== 'all' && s.status !== historyFilter) return false;
+    const q = historySearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      s.tool.toLowerCase().includes(q) ||
+      s.agentId.toLowerCase().includes(q) ||
+      s.runId.toLowerCase().includes(q) ||
+      (s.ruleId ?? '').toLowerCase().includes(q) ||
+      (s.reviewer ?? '').toLowerCase().includes(q) ||
+      (s.verdictReason ?? s.reason).toLowerCase().includes(q)
+    );
+  });
+
+  const handleVetoAll = async () => {
+    setVetoAllBusy(true);
+    setVetoAllError(null);
+    try {
+      for (const s of pending) {
+        await onVerdict(s.id, 'vetoed', 'security-lead@ostrakol', 'Batch emergency veto via Ostrakon Gate');
+      }
+      setConfirmVetoAll(false);
+    } catch (err) {
+      setVetoAllError(err instanceof Error ? err.message : 'Batch veto failed');
+    } finally {
+      setVetoAllBusy(false);
+    }
+  };
 
   const applyPreset = (presetId: string) => {
     const preset = TOOL_PRESETS.find((p) => p.id === presetId);
@@ -289,11 +330,11 @@ export function OstrakonGateView({
             <button className="btn btn-primary" disabled={demoRunning} onClick={() => void onLaunchDemo()}>
               <Play size={14} /> {demoRunning ? 'Scenario Running...' : 'Launch Live Agent Scenario'}
             </button>
-            <button className="btn" onClick={() => onNavigateTab('colophon')}>
-              Inspect Audit Chain
+            <button className="btn" onClick={() => onNavigateTab('analytics')}>
+              Governance Analytics
             </button>
-            <button className="btn" onClick={() => onNavigateTab('rules')}>
-              View Policy Ruleset
+            <button className="btn" onClick={() => onNavigateTab('compliance')}>
+              Assurance Pack
             </button>
           </div>
         </div>
@@ -333,9 +374,41 @@ export function OstrakonGateView({
       {/* Pending Shards Queue */}
       {pending.length > 0 ? (
         <div style={{ display: 'grid', gap: 14 }}>
-          <h2 className="panel-title">
-            <ShieldAlert size={16} /> Active Shards Requiring Human Decision ({pending.length})
-          </h2>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+            <h2 className="panel-title">
+              <ShieldAlert size={16} /> Active Shards Requiring Human Decision ({pending.length})
+            </h2>
+            {pending.length > 1 && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                {confirmVetoAll ? (
+                  <>
+                    <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                      Halt all {pending.length} pending actions?
+                    </span>
+                    <button
+                      className="btn btn-sm btn-primary"
+                      disabled={vetoAllBusy}
+                      onClick={() => void handleVetoAll()}
+                    >
+                      {vetoAllBusy ? 'Halting...' : 'Confirm Veto All'}
+                    </button>
+                    <button
+                      className="btn btn-sm"
+                      disabled={vetoAllBusy}
+                      onClick={() => setConfirmVetoAll(false)}
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button className="btn btn-sm btn-outline-strong" onClick={() => setConfirmVetoAll(true)}>
+                    <X size={13} /> Emergency Veto All ({pending.length})
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+          {vetoAllError && <div className="alert-box">{vetoAllError}</div>}
           <div className="shard-grid">
             {pending.map((shard) => (
               <PendingShardCard key={shard.id} shard={shard} onVerdict={onVerdict} />
@@ -356,14 +429,11 @@ export function OstrakonGateView({
                 Ostrakon Gate Queue Clear
               </div>
               <div style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
-                No tool calls are currently paused. Launch the multi-step agent scenario or submit a custom tool
-                proposal below to inspect interception live.
+                All pending approvals are resolved. Submit a custom proposal below or launch the live agent scenario to pause a high-risk call.
               </div>
             </div>
           </div>
-          <button className="btn btn-sm btn-outline-strong" disabled={demoRunning} onClick={() => void onLaunchDemo()}>
-            <Play size={13} /> {demoRunning ? 'Running...' : 'Trigger Demo Gate'}
-          </button>
+          <span className="state-tag state-muted">FAIL-CLOSED GUARD ACTIVE</span>
         </div>
       )}
 
@@ -470,7 +540,18 @@ export function OstrakonGateView({
         <div className="panel">
           <div className="panel-header">
             <h2 className="panel-title">Adjudication History</h2>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Search size={14} color="var(--text-muted)" />
+                <input
+                  className="input"
+                  style={{ width: 210, minHeight: 34, padding: '6px 10px' }}
+                  value={historySearch}
+                  onChange={(e) => setHistorySearch(e.target.value)}
+                  placeholder="Search tool, agent, rule..."
+                  aria-label="Search adjudication history"
+                />
+              </div>
               <div className="segmented" role="tablist" aria-label="Filter adjudication history">
                 {(
                   [
@@ -516,7 +597,7 @@ export function OstrakonGateView({
                     return (
                       <Fragment key={s.id}>
                         <tr
-                          style={{ cursor: 'pointer' }}
+                          className="clickable-row"
                           onClick={() => setExpandedShardId(isOpen ? null : s.id)}
                         >
                           <td>
@@ -534,15 +615,22 @@ export function OstrakonGateView({
                           <td className="mono" style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
                             {s.ruleId ?? 'default'}
                           </td>
-                          <td style={{ color: 'var(--text-secondary)' }}>{s.reviewer ?? '—'}</td>
+                          <td>
+                            <div style={{ color: 'var(--text-secondary)' }}>{s.reviewer ?? '—'}</div>
+                            {s.resolvedAt && (
+                              <div className="mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                                {new Date(s.resolvedAt).toLocaleTimeString()}
+                              </div>
+                            )}
+                          </td>
                           <td style={{ color: 'var(--text-secondary)' }}>{s.verdictReason || s.reason}</td>
                           <td style={{ color: 'var(--text-muted)' }}>
                             {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                           </td>
                         </tr>
                         {isOpen && (
-                          <tr>
-                            <td colSpan={7} style={{ background: 'var(--bg-subtle)', padding: 16 }}>
+                          <tr className="expanded-row">
+                            <td colSpan={7}>
                               <div style={{ display: 'grid', gap: 10 }}>
                                 <div className="meta-line mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
                                   <span>Shard {s.id}</span>

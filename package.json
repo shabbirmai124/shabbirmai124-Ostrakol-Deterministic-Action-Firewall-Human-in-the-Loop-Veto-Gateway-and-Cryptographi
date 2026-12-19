@@ -19,8 +19,8 @@
     "security:audit": "npm audit --omit=dev --audit-level=high",
     "db:migrate": "node apps/gateway/migrations/run.mjs",
     "db:seed": "node apps/gateway/migrations/seed.mjs",
-    "dev": "node packages/cli/dist/bin.js serve --port 3000 --host 0.0.0.0",
-    "start": "node packages/cli/dist/bin.js serve --port 3000 --host 0.0.0.0",
+    "dev": "sh -c 'if [ ! -f packages/cli/dist/bin.js ] || [ ! -f apps/dashboard/dist/index.html ]; then npm run build; fi && exec node packages/cli/dist/bin.js serve --port 3000 --host 0.0.0.0'",
+    "start": "sh -c 'if [ ! -f packages/cli/dist/bin.js ] || [ ! -f apps/dashboard/dist/index.html ]; then npm run build; fi && exec node packages/cli/dist/bin.js serve --port 3000 --host 0.0.0.0'",
     "dev:server": "node packages/cli/dist/bin.js serve --port 4310",
     "dev:ui": "npm run dev --workspace=@ostrakol/dashboard",
     "demo": "node packages/cli/dist/bin.js demo"

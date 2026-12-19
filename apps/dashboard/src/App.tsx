@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
-import { GitCompareArrows, Link2, Play, ShieldAlert, Terminal } from 'lucide-react';
+import {
+  BarChart3,
+  BrainCircuit,
+  FileCheck2,
+  GitCompareArrows,
+  Link2,
+  Play,
+  Search,
+  ShieldAlert,
+  ShieldCheck,
+  Terminal,
+} from 'lucide-react';
 import type {
   ColophonEntry,
   HealthInfo,
@@ -10,17 +21,28 @@ import type {
   VerificationReport,
 } from './types.ts';
 import { OstrakonGateView } from './components/OstrakonGateView.tsx';
+import { AnalyticsView } from './components/AnalyticsView.tsx';
 import { ColophonChainView } from './components/ColophonChainView.tsx';
 import { ReplayView } from './components/ReplayView.tsx';
+import { RlStudioView } from './components/RlStudioView.tsx';
+import { ComplianceView } from './components/ComplianceView.tsx';
 import { RulesSdkView } from './components/RulesSdkView.tsx';
+import { SecurityCenterView } from './components/SecurityCenterView.tsx';
+import { CommandPalette } from './components/CommandPalette.tsx';
+import { exportColophonCsv, exportComplianceMarkdown } from './utils/export.ts';
 
-export type TabId = 'gate' | 'colophon' | 'replay' | 'rules';
+export type TabId = 'gate' | 'analytics' | 'colophon' | 'replay' | 'rl' | 'compliance' | 'security' | 'rules';
 
 const TAB_META: Record<TabId, { label: string; title: string; subtitle: string }> = {
   gate: {
     label: 'Ostrakon Gate',
     title: 'Ostrakon Veto Gate',
     subtitle: 'Human-in-the-loop pause queue, deterministic policy sandbox, and fail-closed verdict adjudication.',
+  },
+  analytics: {
+    label: 'Analytics',
+    title: 'Governance Analytics',
+    subtitle: 'Live decision distribution, Colophon sequence cadence, rule hit frequency, and observed risk posture.',
   },
   colophon: {
     label: 'Colophon Chain',
@@ -32,10 +54,25 @@ const TAB_META: Record<TabId, { label: string; title: string; subtitle: string }
     title: 'Policy Replay Studio',
     subtitle: 'Evaluate candidate YAML policies against historical Colophon records without side effects.',
   },
+  rl: {
+    label: 'RL Studio',
+    title: 'RL Policy Studio',
+    subtitle: 'Shadow-mode offline Q-learning advisor trained on Colophon history. Live enforcement stays deterministic.',
+  },
+  compliance: {
+    label: 'Assurance',
+    title: 'Assurance & Compliance',
+    subtitle: 'Live cryptographic control matrix, Merkle checkpoint registry, and board-ready audit exports.',
+  },
+  security: {
+    label: 'Security',
+    title: 'Security Center',
+    subtitle: 'Live HTTP header audit, automated firewall probes, local secret & card scanner, and server safeguards.',
+  },
   rules: {
     label: 'Rules & SDK',
     title: 'Active Rules & SDK',
-    subtitle: 'Live deterministic policy ruleset and TypeScript / MCP / CLI integration reference.',
+    subtitle: 'Live deterministic policy ruleset and TypeScript, Python, MCP, and CLI integration reference.',
   },
 };
 
@@ -52,6 +89,9 @@ export function App() {
   const [wsLive, setWsLive] = useState(false);
   const [demoRunning, setDemoRunning] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [colophonJumpFilter, setColophonJumpFilter] = useState<string | undefined>(undefined);
+  const [replayDraftYaml, setReplayDraftYaml] = useState<string | undefined>(undefined);
 
   const refreshAll = useCallback(async () => {
     try {
@@ -95,6 +135,18 @@ export function App() {
   useEffect(() => {
     void refreshAll();
   }, [refreshAll]);
+
+  // Global Cmd/Ctrl+K shortcut for Command Palette
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   // Resilient WebSocket connection with automatic exponential-backoff reconnect
   useEffect(() => {
@@ -168,6 +220,26 @@ export function App() {
     return () => window.clearInterval(id);
   }, [wsLive, refreshAll]);
 
+  const navigateWithFilter = useCallback((nextTab: TabId, options?: { colophonFilter?: string }) => {
+    if (options?.colophonFilter) {
+      setColophonJumpFilter(options.colophonFilter);
+    }
+    setTab(nextTab);
+  }, []);
+
+  const consumeColophonJumpFilter = useCallback(() => {
+    setColophonJumpFilter(undefined);
+  }, []);
+
+  const handleSendDraftToReplay = useCallback((yaml: string) => {
+    setReplayDraftYaml(yaml);
+    setTab('replay');
+  }, []);
+
+  const consumeReplayDraft = useCallback(() => {
+    setReplayDraftYaml(undefined);
+  }, []);
+
   const handleVerdict = async (
     shardId: string,
     verdict: 'approved' | 'vetoed',
@@ -179,11 +251,19 @@ export function App() {
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ verdict, reviewer, reason }),
     });
-    if (res.ok) {
-      const updated = (await res.json()) as OstrakonShard;
-      setShards((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
-      void refreshAll();
+    if (!res.ok) {
+      let message = `Verdict submission failed (${res.status})`;
+      try {
+        const errBody = (await res.json()) as { error?: string };
+        if (errBody.error) message = errBody.error;
+      } catch {
+        // Keep fallback HTTP error message
+      }
+      throw new Error(message);
     }
+    const updated = (await res.json()) as OstrakonShard;
+    setShards((prev) => prev.map((s) => (s.id === updated.id ? updated : s)));
+    void refreshAll();
   };
 
   const handleLaunchDemo = async () => {
@@ -310,6 +390,7 @@ export function App() {
         </div>
 
         <nav className="sidebar-nav" aria-label="Primary navigation">
+          <div className="nav-section-label">Operations</div>
           <button className={`nav-item ${tab === 'gate' ? 'active' : ''}`} onClick={() => setTab('gate')}>
             <span className="nav-item-label">
               <ShieldAlert size={15} /> Ostrakon Gate
@@ -317,6 +398,13 @@ export function App() {
             {pendingCount > 0 && <span className="nav-count">{pendingCount}</span>}
           </button>
 
+          <button className={`nav-item ${tab === 'analytics' ? 'active' : ''}`} onClick={() => setTab('analytics')}>
+            <span className="nav-item-label">
+              <BarChart3 size={15} /> Analytics
+            </span>
+          </button>
+
+          <div className="nav-section-label" style={{ marginTop: 10 }}>Governance</div>
           <button className={`nav-item ${tab === 'colophon' ? 'active' : ''}`} onClick={() => setTab('colophon')}>
             <span className="nav-item-label">
               <Link2 size={15} /> Colophon Chain
@@ -326,6 +414,24 @@ export function App() {
           <button className={`nav-item ${tab === 'replay' ? 'active' : ''}`} onClick={() => setTab('replay')}>
             <span className="nav-item-label">
               <GitCompareArrows size={15} /> Policy Replay
+            </span>
+          </button>
+
+          <button className={`nav-item ${tab === 'rl' ? 'active' : ''}`} onClick={() => setTab('rl')}>
+            <span className="nav-item-label">
+              <BrainCircuit size={15} /> RL Studio
+            </span>
+          </button>
+
+          <button className={`nav-item ${tab === 'compliance' ? 'active' : ''}`} onClick={() => setTab('compliance')}>
+            <span className="nav-item-label">
+              <FileCheck2 size={15} /> Assurance
+            </span>
+          </button>
+
+          <button className={`nav-item ${tab === 'security' ? 'active' : ''}`} onClick={() => setTab('security')}>
+            <span className="nav-item-label">
+              <ShieldCheck size={15} /> Security Center
             </span>
           </button>
 
@@ -355,8 +461,10 @@ export function App() {
           {health && (
             <div className="telemetry-row">
               <span className="telemetry-key">Policy</span>
-              <span className="telemetry-val" title={health.policy.hash}>
-                {health.policy.name} · {health.policy.hash.slice(0, 7)}
+              <span className="telemetry-val" title={`${health.policy.name} (${health.policy.hash})`}>
+                <span className="telemetry-text">
+                  {health.policy.name} · {health.policy.hash.slice(0, 7)}
+                </span>
               </span>
             </div>
           )}
@@ -371,6 +479,15 @@ export function App() {
             <strong>{activeMeta.label}</strong>
           </div>
           <div className="topbar-actions">
+            <button
+              className="cmd-trigger"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open command palette"
+            >
+              <Search size={13} />
+              <span className="cmd-trigger-text">Quick jump…</span>
+              <kbd className="kbd-hint">⌘K</kbd>
+            </button>
             <button className="btn btn-primary" disabled={demoRunning} onClick={() => void handleLaunchDemo()}>
               <Play size={14} /> {demoRunning ? 'Running...' : 'Simulate Agent'}
             </button>
@@ -402,6 +519,14 @@ export function App() {
               demoRunning={demoRunning}
             />
           )}
+          {tab === 'analytics' && (
+            <AnalyticsView
+              entries={entries}
+              shards={shards}
+              policy={activePolicy}
+              onInspectInColophon={(filterQuery) => navigateWithFilter('colophon', { colophonFilter: filterQuery })}
+            />
+          )}
           {tab === 'colophon' && (
             <ColophonChainView
               entries={entries}
@@ -409,6 +534,8 @@ export function App() {
               onVerify={handleVerify}
               onSeal={handleSeal}
               onSimulateTamper={handleSimulateTamper}
+              initialSearch={colophonJumpFilter}
+              onConsumeInitialSearch={consumeColophonJumpFilter}
             />
           )}
           {tab === 'replay' && (
@@ -419,11 +546,47 @@ export function App() {
               entriesCount={entries.length}
               onRunReplay={handleRunReplay}
               onActivatePolicy={handleActivatePolicy}
+              incomingDraftYaml={replayDraftYaml}
+              onConsumeIncomingDraft={consumeReplayDraft}
             />
           )}
-          {tab === 'rules' && <RulesSdkView policy={activePolicy} />}
+          {tab === 'rl' && (
+            <RlStudioView
+              entries={entries}
+              shards={shards}
+              policy={activePolicy}
+              activeYaml={rawYaml}
+              onSendDraftToReplay={handleSendDraftToReplay}
+            />
+          )}
+          {tab === 'compliance' && (
+            <ComplianceView
+              entries={entries}
+              shards={shards}
+              policy={activePolicy}
+              verification={verification}
+              onSeal={handleSeal}
+            />
+          )}
+          {tab === 'security' && <SecurityCenterView onProposeTool={handleProposeTool} />}
+          {tab === 'rules' && <RulesSdkView policy={activePolicy} rawYaml={rawYaml} />}
         </main>
       </div>
+
+      <CommandPalette
+        open={paletteOpen}
+        onClose={() => setPaletteOpen(false)}
+        entries={entries}
+        policy={activePolicy}
+        onNavigate={navigateWithFilter}
+        onLaunchDemo={handleLaunchDemo}
+        onVerify={handleVerify}
+        onSeal={handleSeal}
+        onExportCsv={() => exportColophonCsv(entries)}
+        onExportReport={() =>
+          exportComplianceMarkdown({ policy: activePolicy, verification, entries, shards })
+        }
+      />
     </div>
   );
 }

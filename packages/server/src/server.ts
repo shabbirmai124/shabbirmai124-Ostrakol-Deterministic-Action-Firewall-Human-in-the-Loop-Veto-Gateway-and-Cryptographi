@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
-import { extname, join, resolve } from 'node:path';
+import { extname, join, resolve, sep } from 'node:path';
 import { WebSocketServer, type WebSocket } from 'ws';
 import {
   evaluatePolicy,
@@ -70,6 +70,26 @@ const MIME_TYPES: Record<string, string> = {
   '.ico': 'image/x-icon',
 };
 
+const MAX_JSON_BODY_BYTES = 1_048_576; // 1 MiB strict request limit
+const MAX_POLICY_YAML_BYTES = 262_144; // 256 KiB policy cap
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX_MUTATIONS = 120;
+
+const SECURITY_HEADERS: Record<string, string> = {
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
+  'cross-origin-resource-policy': 'same-origin',
+  'content-security-policy':
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'",
+};
+
+class HttpError extends Error {
+  constructor(readonly statusCode: number, message: string) {
+    super(message);
+  }
+}
+
 export class OstrakonGateServer {
   readonly host: string;
   readonly requestedPort: number;
@@ -85,6 +105,7 @@ export class OstrakonGateServer {
   private readonly timers = new Map<string, NodeJS.Timeout>();
   private readonly publicKeyPem?: string;
   private readonly activeSimulations = new Set<Promise<void>>();
+  private readonly mutationHits = new Map<string, number[]>();
 
   constructor(options: OstrakonServerOptions = {}) {
     this.host = options.host ?? '127.0.0.1';
@@ -330,15 +351,14 @@ export class OstrakonGateServer {
     return shard;
   }
 
-  resolveShard(id: string, input: GateVerdictInput): OstrakonShard | null {
+  resolveShard(
+    id: string,
+    input: GateVerdictInput,
+  ): { shard: OstrakonShard; conflicted: boolean } | null {
     const existing = this.getShard(id);
     if (!existing) return null;
-    if (existing.status !== 'pending') return existing;
-
-    const timer = this.timers.get(id);
-    if (timer) {
-      clearTimeout(timer);
-      this.timers.delete(id);
+    if (existing.status !== 'pending') {
+      return { shard: existing, conflicted: true };
     }
 
     const nextStatus: OstrakonShard['status'] = input.verdict;
@@ -346,14 +366,26 @@ export class OstrakonGateServer {
     const reviewer = input.reviewer?.trim() || 'human-operator';
     const verdictReason = input.reason?.trim() || '';
 
-    this.ledger
+    // Atomic conditional transition: prevents concurrent or illegal overwrites of terminal verdicts
+    const result = this.ledger
       .getDatabase()
       .prepare(
         `UPDATE ostrakon_shards
          SET status = ?, resolved_at = ?, reviewer = ?, verdict_reason = ?
-         WHERE id = ?`,
+         WHERE id = ? AND status = 'pending'`,
       )
       .run(nextStatus, resolvedAt, reviewer, verdictReason, id);
+
+    if ((result as { changes?: number }).changes === 0) {
+      const current = this.getShard(id);
+      return current ? { shard: current, conflicted: true } : null;
+    }
+
+    const timer = this.timers.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      this.timers.delete(id);
+    }
 
     const updated = this.getShard(id)!;
     const waiterSet = this.waiters.get(id);
@@ -363,7 +395,7 @@ export class OstrakonGateServer {
     }
 
     this.broadcast('shard.resolved', updated);
-    return updated;
+    return { shard: updated, conflicted: false };
   }
 
   waitForShard(id: string, maxWaitMs?: number): Promise<OstrakonShard | null> {
@@ -394,7 +426,7 @@ export class OstrakonGateServer {
             reviewer: 'ostrakon-timeout-guard',
             reason: `Wait timed out after ${maxWaitMs}ms`,
           });
-          resolveWait(timedOut ?? this.getShard(id));
+          resolveWait(timedOut?.shard ?? this.getShard(id));
         }, maxWaitMs + 50);
         timeoutHandle.unref?.();
       }
@@ -622,10 +654,54 @@ export class OstrakonGateServer {
     };
   }
 
+  private applySecurityHeaders(res: ServerResponse): void {
+    for (const [header, value] of Object.entries(SECURITY_HEADERS)) {
+      res.setHeader(header, value);
+    }
+  }
+
+  private applyScopedCors(req: IncomingMessage, res: ServerResponse): void {
+    const origin = req.headers.origin;
+    if (!origin) return;
+    try {
+      const originUrl = new URL(origin);
+      const reqHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() || req.headers.host || '';
+      const isLoopback = originUrl.hostname === '127.0.0.1' || originUrl.hostname === 'localhost';
+      if (originUrl.host === reqHost || isLoopback) {
+        res.setHeader('Access-Control-Allow-Origin', origin);
+        res.setHeader('Vary', 'Origin');
+        res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
+        res.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Requested-With');
+      }
+    } catch {
+      // Ignore malformed Origin header
+    }
+  }
+
+  private checkMutationRateLimit(req: IncomingMessage): { allowed: boolean; retryAfterSec: number } {
+    const rawIp = (req.headers['x-forwarded-for'] as string | undefined)?.split(',')[0]?.trim() || req.socket.remoteAddress || 'unknown';
+    const now = Date.now();
+    const cutoff = now - RATE_LIMIT_WINDOW_MS;
+    const recent = (this.mutationHits.get(rawIp) ?? []).filter((ts) => ts > cutoff);
+    if (recent.length >= RATE_LIMIT_MAX_MUTATIONS) {
+      const oldest = recent[0] ?? now;
+      const retryAfterSec = Math.max(1, Math.ceil((oldest + RATE_LIMIT_WINDOW_MS - now) / 1000));
+      return { allowed: false, retryAfterSec };
+    }
+    recent.push(now);
+    this.mutationHits.set(rawIp, recent);
+    // Keep map bounded against IP spray
+    if (this.mutationHits.size > 1024) {
+      for (const [k, list] of this.mutationHits.entries()) {
+        if (!list.some((ts) => ts > cutoff)) this.mutationHits.delete(k);
+      }
+    }
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
   private async handleRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+    this.applySecurityHeaders(res);
+    this.applyScopedCors(req, res);
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204);
@@ -635,6 +711,14 @@ export class OstrakonGateServer {
 
     const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
     const pathname = reqUrl.pathname;
+
+    if (pathname.startsWith('/api/') && req.method === 'POST') {
+      const rate = this.checkMutationRateLimit(req);
+      if (!rate.allowed) {
+        res.setHeader('Retry-After', String(rate.retryAfterSec));
+        return this.json(res, 429, { error: `Rate limit exceeded. Retry in ${rate.retryAfterSec}s.` });
+      }
+    }
 
     try {
       if (pathname === '/api/health' && (req.method === 'GET' || req.method === 'HEAD')) {
@@ -697,13 +781,19 @@ export class OstrakonGateServer {
         if (body.verdict !== 'approved' && body.verdict !== 'vetoed') {
           return this.json(res, 400, { error: 'verdict must be "approved" or "vetoed"' });
         }
-        const updated = this.resolveShard(id, {
+        const outcome = this.resolveShard(id, {
           verdict: body.verdict,
           reviewer: body.reviewer,
           reason: body.reason,
         });
-        if (!updated) return this.json(res, 404, { error: 'Shard not found' });
-        return this.json(res, 200, updated);
+        if (!outcome) return this.json(res, 404, { error: 'Shard not found' });
+        if (outcome.conflicted) {
+          return this.json(res, 409, {
+            error: `Shard ${id} is already in terminal state "${outcome.shard.status}" and cannot be modified.`,
+            shard: outcome.shard,
+          });
+        }
+        return this.json(res, 200, outcome.shard);
       }
 
       if (pathname === '/api/colophon/entries' && req.method === 'GET') {
@@ -777,9 +867,12 @@ export class OstrakonGateServer {
       }
 
       if (pathname === '/api/policies/activate' && req.method === 'POST') {
-        const body = (await this.readJsonBody(req)) as { yaml?: string; save?: boolean };
-        if (!body.yaml) {
-          return this.json(res, 400, { error: 'yaml field is required' });
+        const body = (await this.readJsonBody(req)) as { yaml?: unknown; save?: boolean };
+        if (typeof body.yaml !== 'string' || !body.yaml.trim()) {
+          return this.json(res, 400, { error: 'yaml field must be a non-empty string' });
+        }
+        if (Buffer.byteLength(body.yaml, 'utf8') > MAX_POLICY_YAML_BYTES) {
+          return this.json(res, 413, { error: 'Policy YAML exceeds 256 KiB limit' });
         }
         const parsed = parsePolicyYaml(body.yaml);
         this.activePolicyYaml = body.yaml;
@@ -792,9 +885,12 @@ export class OstrakonGateServer {
       }
 
       if (pathname === '/api/replay' && req.method === 'POST') {
-        const body = (await this.readJsonBody(req)) as { policyYaml?: string; runId?: string };
-        if (!body.policyYaml) {
-          return this.json(res, 400, { error: 'policyYaml is required' });
+        const body = (await this.readJsonBody(req)) as { policyYaml?: unknown; runId?: string };
+        if (typeof body.policyYaml !== 'string' || !body.policyYaml.trim()) {
+          return this.json(res, 400, { error: 'policyYaml must be a non-empty string' });
+        }
+        if (Buffer.byteLength(body.policyYaml, 'utf8') > MAX_POLICY_YAML_BYTES) {
+          return this.json(res, 413, { error: 'Policy YAML exceeds 256 KiB limit' });
         }
         const targetPolicy = parsePolicyYaml(body.policyYaml);
         const verification = this.ledger.verify(this.publicKeyPem);
@@ -837,6 +933,9 @@ export class OstrakonGateServer {
 
       return this.serveStaticAsset(pathname, res);
     } catch (err) {
+      if (err instanceof HttpError) {
+        return this.json(res, err.statusCode, { error: err.message });
+      }
       return this.json(res, 400, {
         error: err instanceof Error ? err.message : String(err),
       });
@@ -857,9 +956,9 @@ export class OstrakonGateServer {
 
     const cleanPath = pathname === '/' ? '/index.html' : pathname;
     const candidate = resolve(this.staticDir, `.${cleanPath}`);
-    // Ensure path stays within staticDir
-    if (!candidate.startsWith(this.staticDir)) {
-      res.writeHead(403);
+    // Strict trailing separator check prevents sibling-directory prefix traversal
+    if (candidate !== this.staticDir && !candidate.startsWith(this.staticDir + sep)) {
+      res.writeHead(403, { 'content-type': 'text/plain; charset=utf-8' });
       res.end('Forbidden');
       return;
     }
@@ -892,8 +991,14 @@ export class OstrakonGateServer {
 
   private async readJsonBody(req: IncomingMessage): Promise<unknown> {
     const chunks: Buffer[] = [];
+    let totalBytes = 0;
     for await (const chunk of req) {
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      totalBytes += buf.length;
+      if (totalBytes > MAX_JSON_BODY_BYTES) {
+        throw new HttpError(413, `Request body exceeds ${MAX_JSON_BODY_BYTES} byte limit`);
+      }
+      chunks.push(buf);
     }
     const raw = Buffer.concat(chunks).toString('utf8').trim();
     if (!raw) return {};

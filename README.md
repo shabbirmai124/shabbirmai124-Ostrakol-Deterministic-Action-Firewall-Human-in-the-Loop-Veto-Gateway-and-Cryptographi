@@ -32,7 +32,7 @@ Core capabilities:
 
 ## Console walkthrough & verified screenshots
 
-The integrated monochrome Operations Console (`apps/dashboard` served by `@ostrakol/server`) provides real-time WebSocket and HTTP-polled governance across four workspaces. Every screenshot below was captured directly against the live running server during automated Chromium end-to-end verification.
+The integrated monochrome Operations Console (`apps/dashboard` served by `@ostrakol/server`) provides real-time WebSocket and HTTP-polled governance across **eight workspaces** — **Ostrakon Gate**, **Analytics**, **Colophon Chain**, **Policy Replay**, **RL Studio**, **Assurance**, **Security Center**, and **Rules & SDK** — unified by a keyboard-first **`⌘K` Command Palette**. Every screenshot below was captured directly against the live running server during automated Chromium end-to-end verification.
 
 ### 1. Ostrakon Gate Overview & Architectural Blueprint
 The front workspace opens with the Ostrakon Gate hero, live policy signature metadata, real-time adjudication counters (`Awaiting Verdict`, `Approved`, `Vetoed`, `Timed Out`), and WebSocket telemetry.
@@ -79,10 +79,22 @@ The **Rules & SDK** workspace summarizes the active policy (`ostrakol-default`, 
 
 ![Active Policy Ruleset and SDK Quickstart](docs/screenshots/09-rules-sdk-reference.png)
 
-### 10. Responsive Mobile Adjudication Console (`430×932`)
+### 10. Responsive Mobile Adjudication Console (`430×932` & `390×844`)
 All console workspaces adapt cleanly to narrow mobile viewports with horizontal tab navigation, stacked KPI cells, responsive hero framing, and zero horizontal overflow (`scrollWidth === innerWidth`).
 
 ![Responsive Mobile View of Ostrakon Gate](docs/screenshots/10-mobile-responsive-gate.png)
+
+### Additional Console Workspaces & Productivity Features
+
+Beyond the core 10 captured screens above, the console includes the following live, data-backed capabilities:
+
+- **Governance Analytics (`Analytics`)**: Computes real-time metrics strictly from the live Colophon ledger and shard history — **Evaluated Calls**, **Intervention Rate**, **Human Approval Rate**, **Mean Gate Latency**, a segmented **Deterministic Decision Composition** bar (`ALLOW` / `PAUSE` / `VETO`), an interactive 12-bucket **Colophon Event Cadence** histogram, **Rule Trigger Frequency** read directly from `matchedRuleId` payloads, and a toggleable **Observed Risk Posture Matrix** (`By Agent` / `By Tool`) where clicking any row drills straight into a pre-filtered **Colophon Chain** view.
+- **Assurance & Compliance (`Assurance`)**: Displays a 7-control **Cryptographic & Policy Control Matrix** evaluated live (explicitly noting when Ed25519 keys are unconfigured or external WORM anchoring is absent), a **Merkle Seal Checkpoint Registry** with one-click copy and **Append New Seal**, and a **Board-Ready Audit & Assurance Pack** offering **Export Executive Brief (`.md`)**, **Export Ledger CSV**, **Proof JSON**, and **Print / PDF** (`@media print` layout).
+- **Global Command Palette (`⌘K` / `Ctrl+K`)**: Instant keyboard navigation (`↑↓`, `↵`, `ESC`) across all 8 workspaces, operational actions (simulate agent, verify chain, append seal, export CSV/report), live policy rules, and observed agent identities.
+- **Batch Emergency Halt & History Search (`Ostrakon Gate`)**: When multiple shards are pending, operators can invoke **Emergency Veto All** with a two-step inline confirmation (never auto-approve). Adjudication History supports live search across tool, agent, run ID, rule, reviewer, and rationale alongside status filters and expandable payload rows.
+- **RL Policy Studio (`RL Studio` — Shadow-Mode Offline RL)**: Implements a pure, seeded, deterministic Tabular Q-Learning trainer (`apps/dashboard/src/utils/rlEngine.ts`, Mulberry32 PRNG) that learns strictly from recorded Colophon evaluations and human Ostrakon verdicts — **never replacing deterministic live enforcement**. Includes interactive reward-shaping and Bellman hyperparameter sliders (`episodes`, `α`, `γ`, `ε₀`, breach penalty, false-veto friction, correct-veto bonus, seed), SVG **Episode Return Convergence** and **TD Error `|δ|` / `ε` Decay** charts, a **Learned Q-Table** (`Q(s, allow)`, `Q(s, pause)`, `Q(s, veto)`, confidence margin, `ALIGNED` / `TIGHTEN` / `REVIEW` tags), and a one-click **Draft Policy in Replay Studio** bridge that synthesizes valid candidate YAML for human review through the deterministic replay engine.
+- **Security Center (`Security`)**: Live self-audit workspace combining (1) a **Live HTTP Security Headers Audit** (`HEAD /`) probing all five protective response headers returned by `@ostrakol/server`, (2) an **Automated Firewall Probe Suite** running 5 simulated adversarial scenarios (`fs.readFile` `.env`, `sql.query` `DROP TABLE`, `stripe.refund` `$4,900`, a 36-level deeply nested payload hitting `ostrakon-depth-guard`, and benign `metrics.read`) through `POST /api/gate/propose`, (3) a **Local Secret & Card Redaction Scanner** that executes purely in browser memory for PEM keys, `sk-...`, `ghp_...`, `AKIA...`, `Bearer` tokens, and **Luhn-validated** payment cards without masking ordinary order IDs, and (4) an **Active Server & Gateway Safeguards** inventory.
+- **Interactive Chain Lineage & Exports (`Colophon Chain`, `Policy Replay`, `Rules & SDK`)**: Displays the latest 6 linked SHA-256 blocks for single-click inspection, **Export CSV** on both the ledger and replay diff reports, a **Transition Summary Strip** (`allow → veto`, `allow → pause`, etc.), **Policy Rule Search & Action Filter**, **Download YAML**, and a **TypeScript / Python / MCP JSON** quickstart switcher.
 
 ### Architecture diagram
 
@@ -172,11 +184,18 @@ The top-level repository map points to major subsystems; this index identifies t
 | `apps/web/src/main.ts` | Browser console interactions with web proxy endpoints |
 | `apps/web/index.html` / `apps/web/src/style.css` | Console structure and visual styling |
 | `apps/web/e2e/critical.spec.ts` | Critical browser end-to-end scenarios |
-| `apps/dashboard/src/App.tsx` | React dashboard composition and navigation |
-| `apps/dashboard/src/components/OstrakonGateView.tsx` | Human review and veto-gate UI |
-| `apps/dashboard/src/components/ReplayView.tsx` | Policy replay UI |
-| `apps/dashboard/src/components/ColophonChainView.tsx` | Local ledger inspection UI |
-| `apps/dashboard/src/components/RulesSdkView.tsx` | Policy/SDK-oriented dashboard view |
+| `apps/dashboard/src/App.tsx` | React control plane shell, 8-view sidebar navigation, WebSocket stream, `⌘K` Command Palette wiring, and cross-view filter drill-through |
+| `apps/dashboard/src/components/OstrakonGateView.tsx` | Architectural hero, live KPI strip, paused-shard review cards, emergency batch veto-all, firewall proposal sandbox, and searchable adjudication history |
+| `apps/dashboard/src/components/AnalyticsView.tsx` | Live governance analytics: decision composition bar, 12-bucket sequence histogram, `matchedRuleId` rule frequency, and clickable agent/tool risk matrix |
+| `apps/dashboard/src/components/ColophonChainView.tsx` | Local SHA-256 ledger inspector, 6-block interactive lineage strip, Merkle seal modal, non-destructive 1-byte tamper proof, CSV and JSON exports |
+| `apps/dashboard/src/components/ReplayView.tsx` | Side-effect-free YAML policy replay studio, dirty-draft detection, transition summary strip, segmented diff filter, and replay diff CSV export |
+| `apps/dashboard/src/components/RlStudioView.tsx` | Shadow-mode offline Q-learning advisor UI: reward shaping sliders, SVG convergence curves, Q-table heatmap, and Replay YAML draft bridge |
+| `apps/dashboard/src/utils/rlEngine.ts` | Pure, seeded, deterministic Tabular Q-Learning engine over live Colophon ledger entries and Ostrakon shards, plus candidate YAML synthesis |
+| `apps/dashboard/src/components/ComplianceView.tsx` | Live 7-control assurance matrix, Merkle seal checkpoint registry, and board-ready Markdown / CSV / JSON / Print export pack |
+| `apps/dashboard/src/components/SecurityCenterView.tsx` | Live HTTP security headers audit (`HEAD /`), 5-scenario automated firewall probe suite, in-browser secret & Luhn-validated card scanner, and safeguards inventory |
+| `apps/dashboard/src/components/RulesSdkView.tsx` | Filterable active policy ruleset, downloadable YAML, expandable rule JSON matcher, and TypeScript / Python / MCP JSON / CLI reference |
+| `apps/dashboard/src/components/CommandPalette.tsx` | Keyboard-first `⌘K` / `Ctrl+K` command palette searching views, actions, policy rules, and observed agents |
+| `apps/dashboard/src/utils/export.ts` | Shared iframe-safe clipboard helper, formula-injection-safe RFC 4180 CSV exporters, YAML/JSON downloaders, and Markdown executive report generator |
 | `packages/policy-engine/src/parser.ts` | Policy YAML parsing and validation |
 | `packages/policy-engine/src/evaluator.ts` | Pure policy matching, precedence, budgets, and replay logic |
 | `packages/policy-engine/src/canonical.ts` | Canonicalization, pattern compilation, and bounded nesting helpers |
@@ -188,7 +207,8 @@ The top-level repository map points to major subsystems; this index identifies t
 | `packages/sdk/src/client.ts` | TypeScript policy gate, tool-call lifecycle, and local/remote ledger integration |
 | `packages/sdk/src/adapters.ts` | Framework/tool-call adapters |
 | `packages/sdk/src/errors.ts` / `packages/sdk/src/types.ts` | SDK errors and public TypeScript contracts |
-| `packages/server/src/server.ts` | Local in-process/HTTP gate server |
+| `packages/server/src/server.ts` | Local in-process/HTTP gate server with security response headers, scoped CORS, request/YAML caps, rate limiting, `path.sep` traversal boundary, and atomic `409` shard verdicts |
+| `packages/server/test/server.test.js` | HTTP gate server integration and security tests (headers, `409` terminal overwrite protection, `413` oversized payload rejection, pause/approve/veto, replay, seal) |
 | `packages/server/src/presets.ts` | Local server presets |
 | `packages/cli/src/bin.ts` | CLI command entry point |
 | `packages/cli/src/commands/` | CLI implementations for init, gate, proxy, replay, seal, verify, and demo |
@@ -407,6 +427,21 @@ Docker is environment-dependent. Always use real configuration and secrets for d
 - [docs/BENCHMARKS.md](docs/BENCHMARKS.md) — benchmark methodology and measured results
 - [docs/ADRs](docs/ADRs) — architecture decision records
 
+### Local HTTP server & console hardening safeguards
+
+| Safeguard | Implementation | Verification |
+| --- | --- | --- |
+| Browser security headers | `content-security-policy` (`default-src 'self'`, `script-src 'self'`, `object-src 'none'`, `base-uri 'self'`, `connect-src 'self' ws: wss:`, Google Fonts/inline style allowance), `x-content-type-options: nosniff`, `referrer-policy: strict-origin-when-cross-origin`, `permissions-policy`, and `cross-origin-resource-policy: same-origin` | Verified live via `curl -sSI http://127.0.0.1:8080/`, `server.test.js`, and **5/5** in Security Center |
+| Frame-safe preview header design | Intentionally omits `X-Frame-Options: DENY` so iframe-hosted consoles remain functional while enforcing upstream `frame-ancestors` policy | Verified live on `http://127.0.0.1:8080/` |
+| Scoped CORS | Replaces wildcard `*` with `applyScopedCors()` matching only the same host or loopback origins | Enforced in `packages/server/src/server.ts` |
+| Request & policy payload bounds | `1 MiB` JSON body limit (`HTTP 413`) and `256 KiB` policy YAML cap (`HTTP 413`) on `/api/policies/activate` and `/api/replay` | Verified in `packages/server/test/server.test.js` (`1.1 MB` payload returns `413`) |
+| Mutation rate limiting | Sliding-window `120 req/min/IP` cap on `POST /api/*` returning `HTTP 429` with `Retry-After` and bounded map eviction | Enforced in `packages/server/src/server.ts` |
+| Static asset path confinement | Canonicalizes resolved paths and requires exact directory match or trailing `path.sep` boundary | Enforced in `serveStaticAsset()` |
+| Atomic shard verdict transitions | Conditional SQL `UPDATE ... WHERE id = ? AND status = 'pending'`; terminal overwrites return `HTTP 409 Conflict` | Verified in `packages/server/test/server.test.js` |
+| Parser nesting depth guard | Policy evaluator enforces `MAX_NESTING_DEPTH = 32` and fails closed with `VETO` (`ostrakon-depth-guard`) | Verified live via 36-level probe in Security Center (**5/5 DEFENDED**) |
+| Luhn-verified card & secret redaction | Browser-local scanner masks private keys, `sk-...`, `ghp_...`, `AKIA...`, `Bearer` tokens, and Luhn-valid cards while leaving order IDs intact | Verified in Playwright Chromium against `4111 1111 1111 1111`, `4111 1111 1111 1112`, and `ORD-2026-991042` |
+| Spreadsheet formula-injection defense | Neutralizes leading `=`, `+`, `-`, `@`, `\t`, and `\r` characters across all RFC 4180 CSV exports | Implemented in `apps/dashboard/src/utils/export.ts` |
+
 Production limitations:
 
 - The gateway reserves the greater of the SDK's `estimatedCostMicros` and cost derived from recognized amount fields in `args`. The SDK estimate is client-controlled, not an independent price oracle; for strong enforcement, configure policies around authoritative action arguments or add a trusted server-side pricing source.
@@ -446,16 +481,32 @@ The repository includes a working local toolkit, PostgreSQL gateway, Python SDK/
 
 ### Current verification snapshot
 
-Verified on 2026-12-18:
+Verified on `2026-12-19`:
 
+- `compile_applet` / `npm run build` — passed for all TypeScript packages (`@ostrakol/policy-engine`, `@ostrakol/colophon`, `@ostrakol/audit-chain`, `@ostrakol/contracts`, `@ostrakol/sdk`, `@ostrakol/server`, `ostrakol`) and applications (`@ostrakol/gateway`, `@ostrakol/web`, `@ostrakol/dashboard`).
 - `npm run typecheck` — passed across all monorepo workspaces.
-- `npm run build` — passed for all TypeScript packages (`@ostrakol/policy-engine`, `@ostrakol/colophon`, `@ostrakol/audit-chain`, `@ostrakol/contracts`, `@ostrakol/sdk`, `@ostrakol/server`, `ostrakol`) and applications (`@ostrakol/gateway`, `@ostrakol/web`, `@ostrakol/dashboard`).
-- `npm test` — 26/26 Node tests passed across packages and `@ostrakol/gateway`, including adversarial utility, Luhn redaction, integer micro-unit budget, replay drift, adapter, and HTTP gate server tests.
-- `npm run demo` & `node packages/cli/dist/bin.js verify` — completed end-to-end with 0 cryptographic anomalies across 178 chained Colophon entries.
-- `npm run benchmark:policy` — measured single-process policy evaluation on Node.js `v22.24.0` (`linux x64`): `allow` **100,545 eval/s**, `pause` **76,345 eval/s**, `veto` **98,966 eval/s**.
-- Automated Playwright Chromium (`155.0.8059.12`) E2E walkthrough against live `http://127.0.0.1:8080` — verified hero banner rendering, WebSocket `Live · WebSocket` stream, sandbox `VETO` evaluation, live agent `PAUSE` -> `APPROVED` & `VETOED` adjudications, expanded Colophon chain inspection, Merkle Seal creation, 1-byte tamper detection, `strict.yaml` replay diff, expanded policy rule inspector, mobile responsiveness (`430×932` with `scrollWidth === 430`), 0 console/page errors, and 0 failed HTTP responses; captured all 10 screenshots in `docs/screenshots/`.
+- `npm test` — **26/26** Node tests passed across packages and `@ostrakol/gateway`, including canonicalization, Luhn card redaction, integer micro-unit budget math, ReDoS/prototype-key hardening, replay drift, SDK adapters, CLI end-to-end flows, and HTTP gate server security tests (response headers, `409 Conflict` on duplicate terminal shard verdicts, and `413` on oversized `1.1 MB` JSON payloads).
+- `node packages/cli/dist/bin.js verify` — **VERIFIED INTACT** (`283` chained entries, `0` Ed25519 signatures in SHA-256 hash-chain mode, `8` Merkle seals, `0` cryptographic anomalies, tail hash `4346bf5e3292061366dc677931665d3d1649b314da0e72ff264cb80fc3594fe2`).
+- Live server & proxy checks — HTTP `200` on `http://127.0.0.1:3000/`, `http://127.0.0.1:8080/`, `http://127.0.0.1:8080/ostrakol-banner.jpg`, and `/api/health`; live `curl -sSI http://127.0.0.1:8080/` confirmed all 5 browser security headers present; live WebSocket handshake `ws://127.0.0.1:8080/ws` open; pending queue ended clear (`{"shards":[]}`).
+- `npm run benchmark:policy` (previously measured on Node.js `v22.24.0`, `linux x64`) — `allow` **100,545 eval/s**, `pause` **76,345 eval/s**, `veto` **98,966 eval/s**.
+- Automated Playwright Chromium verification against live `http://127.0.0.1:8080` — verified architectural hero image (`1376×768`), single-line sidebar footer (`ostrakol-default · 9511ab3`), `⌘K` Command Palette search (including **Security Center**), Governance Analytics, Colophon Chain, Policy Replay, **RL Policy Studio** (`52` samples / `6` states, Mean Episode Return `5.57` (`+4.98` vs ep 1), Safety Recall `96.6%`, Safe-Call Friction `13.0%`, Policy Alignment `83%`), **Security Center** (**5/5** live HTTP header audit, **5/5** automated firewall probes including `ostrakon-depth-guard` vetoing a 36-level nested payload, Luhn-verified card & secret redaction scanner leaving `ORD-2026-991042` and non-Luhn numbers untouched, and clean post-probe shard cleanup), Assurance & Compliance, Rules & SDK, desktop (`1440×900`) and mobile (`390×844` / `430×932`) overflow checks (`scrollWidth <= innerWidth`), **0 console errors**, **0 page errors**, and **0 unexpected HTTP `>= 400` responses**.
 
-Docker daemon/Compose stack tests and Python `uv` checks were not executed in this Node-first runtime and remain separate environment-gated prerequisites.
+Environment-gated limitations:
+
+- Docker Compose / PostgreSQL stack tests and Python `uv` tooling (`pytest`, `ruff`, `mypy`, `bandit`, `pip-audit`) were not available to run in this Node-first runtime.
+- Root `package.json` defines `typecheck` rather than a `lint` script, so `lint_applet` exits with `Script not found "lint"`.
+- The local Colophon ledger currently runs without generated Ed25519 keys (`SHA-256 hash-chain mode`) and without external immutable WORM anchoring; as documented in `AGENTS.md`, a local/database-only hash chain cannot detect a full rewrite by a host or database superuser.
+
+### Detailed changelog of what was built & fixed
+
+| Area | Changes completed |
+| --- | --- |
+| **Runtime & Cold-Start Reliability** | Updated root `package.json` `dev` and `start` scripts to check for `packages/cli/dist/bin.js` and `apps/dashboard/dist/index.html`, automatically running `npm run build` on cold container startup before executing `node packages/cli/dist/bin.js serve --port 3000 --host 0.0.0.0` via `exec`. |
+| **Monorepo & Server Fixes** | Removed conflicting `bun.lock` and `pnpm-workspace.yaml`; added `"types": []` to `packages/contracts/tsconfig.json` (fixing `TS2688`); bound Vite configs to `0.0.0.0:3000` with `allowedHosts: true`; added `createMockPool()` fallback in `apps/gateway/src/server.ts` when `DATABASE_URL` is absent; added `resolveGateServerUrl()` probing in `packages/cli/src/commands/gate.ts`; added `HEAD /api/health`, JPEG/WEBP MIME types, cache headers (`no-cache` for HTML, `immutable` for `/assets/*`), and `POST /api/gate/propose` in `packages/server/src/server.ts`; updated `benchmarks/policy-eval.mjs` to import `@ostrakol/policy-engine` from `dist/`. |
+| **Error Handling & Security Hardening** | Hardened `@ostrakol/server` with iframe-safe browser security headers (`CSP`, `nosniff`, `Referrer-Policy`, `Permissions-Policy`, `CORP`), scoped CORS (no wildcard `*`), `1 MiB` JSON body cap (`413`), `256 KiB` policy YAML cap (`413`), `120 req/min/IP` sliding-window mutation rate limiter (`429`), strict `path.sep` static traversal boundary, and atomic SQL shard verdict updates returning `HTTP 409 Conflict` on terminal overwrites. Added **Security Center** (`SecurityCenterView.tsx`) with live header audit, 5-scenario firewall probe suite (including 36-level depth-guard verification), and in-browser secret & Luhn-validated card scanner. Also preserved formula-injection-safe CSV exports, iframe-safe clipboard fallback, two-step **Emergency Veto All**, modal `Escape` close handling, and honest Ed25519/WORM disclosures. |
+| **Enterprise Console Features** | Built **Governance Analytics** (`AnalyticsView.tsx`) reading `matchedRuleId` accurately from `policy.evaluated` entries, **Assurance & Compliance** (`ComplianceView.tsx`) with 7 live controls + Merkle registry + Markdown/CSV/JSON/Print pack, **RL Policy Studio** (`RlStudioView.tsx` + `utils/rlEngine.ts`), **Security Center** (`SecurityCenterView.tsx`), global **`⌘K` Command Palette** (`CommandPalette.tsx`), shared export utilities (`utils/export.ts`), adjudication history search, 6-block interactive chain lineage strip, replay transition summary chips & diff CSV export, dirty-draft replay warning & `Active Policy` reset, rule search/action filters, downloadable policy YAML, and `TypeScript` / `Python` / `MCP JSON` / `CLI` quickstarts. |
+| **Visual Design & Layout Polish** | Refined the monochrome architectural design (`#FFFFFF` / `#FAFAFA` / `#09090B`, hairline `#E4E4E7` borders, subtle primary button inner highlight, `Plus Jakarta Sans` + `DM Sans` + `JetBrains Mono` with tabular numerals), added grouped sidebar navigation (`Operations` / `Governance`), widened sidebar to `266px` so `ostrakol-default · 9511ab3` displays without truncation, enforced right-aligned specificity on numeric table headers (`th.num-col` / `td.num-col`), added `@media print` report rules, added the monochrome architectural hero visual (`docs/assets/ostrakol-banner.jpg` & `apps/dashboard/public/ostrakol-banner.jpg`), and resolved mobile horizontal overflow across all 8 views (`390×844` and `430×932`). |
+| **Documentation & Evidence** | Captured 10 live Playwright screenshots into `docs/screenshots/` (`01-gate-hero-overview.png` through `10-mobile-responsive-gate.png`) and documented architecture, API contracts, security invariants, HTTP server hardening safeguards, exact verification results, and honest limitations in `README.md`. |
 
 ### Repository guide
 

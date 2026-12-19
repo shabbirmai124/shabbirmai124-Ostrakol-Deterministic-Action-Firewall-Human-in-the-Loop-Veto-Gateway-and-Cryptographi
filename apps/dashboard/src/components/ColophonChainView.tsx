@@ -1,9 +1,11 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Check,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Copy,
   Download,
   Lock,
   Search,
@@ -11,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import type { ColophonEntry, VerificationReport } from '../types.ts';
+import { copyTextSafe, exportColophonCsv, exportJsonBundle } from '../utils/export.ts';
 
 interface ColophonChainViewProps {
   entries: ColophonEntry[];
@@ -18,6 +21,8 @@ interface ColophonChainViewProps {
   onVerify: () => Promise<void>;
   onSeal: () => Promise<{ stamp: string }>;
   onSimulateTamper: () => Promise<{ tamperedSeq: number; tamperedEventType: string; report: VerificationReport }>;
+  initialSearch?: string;
+  onConsumeInitialSearch?: () => void;
 }
 
 function eventTagClass(entry: ColophonEntry): string {
@@ -44,17 +49,39 @@ export function ColophonChainView({
   onVerify,
   onSeal,
   onSimulateTamper,
+  initialSearch,
+  onConsumeInitialSearch,
 }: ColophonChainViewProps) {
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(initialSearch ?? '');
   const [eventFilter, setEventFilter] = useState('');
   const [expandedSeq, setExpandedSeq] = useState<number | null>(null);
   const [sealModalStamp, setSealModalStamp] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialSearch) {
+      setSearch(initialSearch);
+      setEventFilter('');
+      onConsumeInitialSearch?.();
+    }
+  }, [initialSearch, onConsumeInitialSearch]);
   const [tamperSimulation, setTamperSimulation] = useState<{
     tamperedSeq: number;
     tamperedEventType: string;
     report: VerificationReport;
   } | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [verifyFeedback, setVerifyFeedback] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    if (!sealModalStamp) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setSealModalStamp(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [sealModalStamp]);
 
   const filtered = entries.filter((e) => {
     if (eventFilter && e.eventType !== eventFilter) return false;
@@ -69,11 +96,28 @@ export function ColophonChainView({
     );
   });
 
+  const handleVerify = async () => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await onVerify();
+      setVerifyFeedback(`Verified at ${new Date().toLocaleTimeString()}`);
+      window.setTimeout(() => setVerifyFeedback(null), 3000);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Verification request failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleSeal = async () => {
     setBusy(true);
+    setActionError(null);
     try {
       const res = await onSeal();
       setSealModalStamp(res.stamp);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to seal Colophon ledger');
     } finally {
       setBusy(false);
     }
@@ -81,27 +125,41 @@ export function ColophonChainView({
 
   const handleTamper = async () => {
     setBusy(true);
+    setActionError(null);
     try {
       const res = await onSimulateTamper();
       setTamperSimulation(res);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Tamper simulation failed');
     } finally {
       setBusy(false);
     }
   };
 
   const handleExportProof = () => {
-    const bundle = {
-      exportedAt: new Date().toISOString(),
-      verification,
-      entries,
-    };
-    const blob = new Blob([JSON.stringify(bundle, null, 2)], { type: 'application/json' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ostrakol-colophon-proof-${new Date().toISOString().slice(0, 10)}.json`;
-    a.click();
-    URL.revokeObjectURL(url);
+    setActionError(null);
+    try {
+      exportJsonBundle(
+        {
+          exportedAt: new Date().toISOString(),
+          verification,
+          entries,
+        },
+        `ostrakol-colophon-proof-${new Date().toISOString().slice(0, 10)}.json`,
+      );
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Export failed');
+    }
+  };
+
+  const recentChain = entries.slice(-6);
+
+  const handleCopy = async (key: string, text: string) => {
+    const ok = await copyTextSafe(text);
+    if (ok) {
+      setCopiedKey(key);
+      window.setTimeout(() => setCopiedKey(null), 1800);
+    }
   };
 
   return (
@@ -115,7 +173,9 @@ export function ColophonChainView({
         <div className="kpi-cell">
           <div className="kpi-label">Ed25519 Signatures</div>
           <div className="kpi-value">{verification?.verifiedSignatures ?? 0}</div>
-          <div className="kpi-meta">Cryptographically attested</div>
+          <div className="kpi-meta">
+            {(verification?.verifiedSignatures ?? 0) > 0 ? 'Cryptographically attested' : 'SHA-256 hash-chain mode'}
+          </div>
         </div>
         <div className="kpi-cell">
           <div className="kpi-label">Merkle Seals</div>
@@ -156,7 +216,7 @@ export function ColophonChainView({
                   <span className="meta-sep" aria-hidden="true">·</span>
                   <span>Tail {verification.tailHash?.slice(0, 14) ?? 'none'}…</span>
                   <span className="meta-sep" aria-hidden="true">·</span>
-                  <span>Checked {new Date(verification.checkedAt).toLocaleTimeString()}</span>
+                  <span>{verifyFeedback ?? `Checked ${new Date(verification.checkedAt).toLocaleTimeString()}`}</span>
                 </>
               ) : (
                 'Checking ledger...'
@@ -165,8 +225,9 @@ export function ColophonChainView({
           </div>
         </div>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-          <button className="btn btn-sm" onClick={() => void onVerify()}>
-            <Lock size={13} /> Verify SHA-256 Chain
+          <button className="btn btn-sm" disabled={busy} onClick={() => void handleVerify()}>
+            {verifyFeedback ? <Check size={13} /> : <Lock size={13} />}
+            {verifyFeedback ? 'Verified' : 'Verify SHA-256 Chain'}
           </button>
           <button className="btn btn-sm btn-primary" disabled={busy || entries.length === 0} onClick={() => void handleSeal()}>
             <Stamp size={13} /> Seal Colophon Emblem
@@ -174,11 +235,62 @@ export function ColophonChainView({
           <button className="btn btn-sm btn-outline-strong" disabled={busy || entries.length === 0} onClick={() => void handleTamper()}>
             <AlertTriangle size={13} /> Test 1-Byte Tamper Proof
           </button>
+          <button className="btn btn-sm" disabled={entries.length === 0} onClick={() => exportColophonCsv(entries)}>
+            <Download size={13} /> Export CSV
+          </button>
           <button className="btn btn-sm" disabled={entries.length === 0} onClick={handleExportProof}>
-            <Download size={13} /> Export Proof JSON
+            <Download size={13} /> Proof JSON
           </button>
         </div>
       </div>
+
+      {recentChain.length > 0 && (
+        <div className="panel" style={{ padding: '16px 20px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12, gap: 8, flexWrap: 'wrap' }}>
+            <span style={{ fontFamily: 'var(--font-display)', fontSize: 13.5, fontWeight: 700 }}>
+              Latest Linked Blocks
+            </span>
+            <span className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+              Click any block to inspect its canonical payload
+            </span>
+          </div>
+          <div className="lineage-strip" role="list" aria-label="Latest linked SHA-256 chain blocks">
+            {recentChain.map((node, idx) => (
+              <div key={node.id} className="lineage-node-wrap">
+                {idx > 0 && <span className="lineage-arrow" aria-hidden="true">→</span>}
+                <button
+                  type="button"
+                  className={`lineage-node ${expandedSeq === node.seq ? 'active' : ''}`}
+                  onClick={() => {
+                    setSearch('');
+                    setEventFilter('');
+                    setExpandedSeq(expandedSeq === node.seq ? null : node.seq);
+                  }}
+                >
+                  <div className="lineage-head">
+                    <span className="mono" style={{ fontWeight: 700 }}>#{node.seq}</span>
+                    <span className="mono" style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
+                      {node.eventType.split('.')[1] ?? node.eventType}
+                    </span>
+                  </div>
+                  <div className="mono lineage-hash">{node.entryHash.slice(0, 12)}…</div>
+                </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {actionError && (
+        <div className="alert-box" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+          <span>
+            <strong>Action failed:</strong> {actionError}
+          </span>
+          <button className="btn btn-sm" onClick={() => setActionError(null)}>
+            <X size={13} /> Dismiss
+          </button>
+        </div>
+      )}
 
       {tamperSimulation && (
         <div className="alert-box">
@@ -203,7 +315,7 @@ export function ColophonChainView({
 
       <div className="panel">
         <div className="panel-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 240 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 240, flexWrap: 'wrap' }}>
             <Search size={15} color="var(--text-muted)" />
             <input
               className="input"
@@ -231,6 +343,17 @@ export function ColophonChainView({
               <option value="tool.blocked">tool.blocked</option>
               <option value="colophon.sealed">colophon.sealed</option>
             </select>
+            {(search || eventFilter) && (
+              <button
+                className="btn btn-sm"
+                onClick={() => {
+                  setSearch('');
+                  setEventFilter('');
+                }}
+              >
+                Clear filters
+              </button>
+            )}
           </div>
           <span className="mono" style={{ fontSize: 12, color: 'var(--text-muted)' }}>
             Showing {filtered.length} / {entries.length} entries
@@ -250,64 +373,84 @@ export function ColophonChainView({
               </tr>
             </thead>
             <tbody>
-              {[...filtered].reverse().map((entry) => {
-                const isOpen = expandedSeq === entry.seq;
-                const tool = typeof entry.payload?.tool === 'string' ? entry.payload.tool : '—';
-                return (
-                  <Fragment key={entry.id}>
-                    <tr
-                      style={{ cursor: 'pointer' }}
-                      onClick={() => setExpandedSeq(isOpen ? null : entry.seq)}
-                    >
-                      <td className="mono" style={{ fontWeight: 700 }}>
-                        #{entry.seq}
-                      </td>
-                      <td>
-                        <span className={eventTagClass(entry)}>{entry.eventType}</span>
-                      </td>
-                      <td className="mono" style={{ fontWeight: 500 }}>
-                        {tool}
-                        {entry.payload?.decision ? (
-                          <span style={{ marginLeft: 8, fontSize: 11.5, color: 'var(--text-muted)' }}>
-                            [{String(entry.payload.decision)}]
-                          </span>
-                        ) : null}
-                      </td>
-                      <td>
-                        <div style={{ fontSize: 12.5 }}>{entry.actor.agentId}</div>
-                        <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                          {entry.runId}
-                        </div>
-                      </td>
-                      <td className="mono" style={{ fontSize: 11.5 }}>
-                        <div style={{ color: 'var(--text-primary)' }}>hash: {entry.entryHash.slice(0, 14)}…</div>
-                        <div style={{ color: 'var(--text-muted)' }}>prev: {entry.prevHash.slice(0, 14)}…</div>
-                      </td>
-                      <td>
-                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
-                          {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
-                          {entry.signature ? 'Ed25519' : 'SHA-256'}
-                        </span>
-                      </td>
-                    </tr>
-                    {isOpen && (
-                      <tr>
-                        <td colSpan={6} style={{ background: 'var(--bg-subtle)', padding: 16 }}>
-                          <div style={{ display: 'grid', gap: 10 }}>
-                            <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
-                              <div>id: {entry.id} · timestamp: {entry.timestamp}</div>
-                              <div>entryHash: {entry.entryHash}</div>
-                              <div>prevHash : {entry.prevHash}</div>
-                              {entry.signature && <div>signature ({entry.keyId}): {entry.signature}</div>}
-                            </div>
-                            <pre className="code-block">{JSON.stringify(entry.payload, null, 2)}</pre>
+              {filtered.length === 0 ? (
+                <tr>
+                  <td colSpan={6} style={{ color: 'var(--text-muted)', textAlign: 'center', padding: 28 }}>
+                    No audit entries match the current filter.
+                  </td>
+                </tr>
+              ) : (
+                [...filtered].reverse().map((entry) => {
+                  const isOpen = expandedSeq === entry.seq;
+                  const tool = typeof entry.payload?.tool === 'string' ? entry.payload.tool : '—';
+                  return (
+                    <Fragment key={entry.id}>
+                      <tr
+                        className="clickable-row"
+                        onClick={() => setExpandedSeq(isOpen ? null : entry.seq)}
+                      >
+                        <td className="mono" style={{ fontWeight: 700 }}>
+                          #{entry.seq}
+                        </td>
+                        <td>
+                          <span className={eventTagClass(entry)}>{entry.eventType}</span>
+                        </td>
+                        <td className="mono" style={{ fontWeight: 500 }}>
+                          {tool}
+                          {entry.payload?.decision ? (
+                            <span style={{ marginLeft: 8, fontSize: 11.5, color: 'var(--text-muted)' }}>
+                              [{String(entry.payload.decision)}]
+                            </span>
+                          ) : null}
+                        </td>
+                        <td>
+                          <div style={{ fontSize: 12.5 }}>{entry.actor.agentId}</div>
+                          <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            {entry.runId}
                           </div>
                         </td>
+                        <td className="mono" style={{ fontSize: 11.5 }}>
+                          <div style={{ color: 'var(--text-primary)' }}>hash: {entry.entryHash.slice(0, 14)}…</div>
+                          <div style={{ color: 'var(--text-muted)' }}>prev: {entry.prevHash.slice(0, 14)}…</div>
+                        </td>
+                        <td>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--text-secondary)', whiteSpace: 'nowrap' }}>
+                            {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                            {entry.signature ? 'Ed25519' : 'SHA-256'}
+                          </span>
+                        </td>
                       </tr>
-                    )}
-                  </Fragment>
-                );
-              })}
+                      {isOpen && (
+                        <tr className="expanded-row">
+                          <td colSpan={6}>
+                            <div style={{ display: 'grid', gap: 10 }}>
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                                <div className="mono" style={{ fontSize: 11.5, color: 'var(--text-secondary)' }}>
+                                  <div>id: {entry.id} · timestamp: {entry.timestamp}</div>
+                                  <div>entryHash: {entry.entryHash}</div>
+                                  <div>prevHash : {entry.prevHash}</div>
+                                  {entry.signature && <div>signature ({entry.keyId}): {entry.signature}</div>}
+                                </div>
+                                <button
+                                  className="btn btn-sm"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleCopy(`hash-${entry.seq}`, entry.entryHash);
+                                  }}
+                                >
+                                  {copiedKey === `hash-${entry.seq}` ? <Check size={13} /> : <Copy size={13} />}
+                                  {copiedKey === `hash-${entry.seq}` ? 'Copied Hash' : 'Copy Hash'}
+                                </button>
+                              </div>
+                              <pre className="code-block">{JSON.stringify(entry.payload, null, 2)}</pre>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </Fragment>
+                  );
+                })
+              )}
             </tbody>
           </table>
         </div>
@@ -315,14 +458,20 @@ export function ColophonChainView({
 
       {sealModalStamp && (
         <div className="modal-backdrop" onClick={() => setSealModalStamp(null)}>
-          <div className="modal-card" onClick={(e) => e.stopPropagation()}>
+          <div className="modal-card" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-label="Archival Colophon Seal">
             <div className="panel-header">
               <h3 className="panel-title">
                 <Stamp size={17} /> Archival Colophon Seal Appended
               </h3>
-              <button className="btn btn-sm" onClick={() => setSealModalStamp(null)} aria-label="Close modal">
-                <X size={14} />
-              </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button className="btn btn-sm" onClick={() => void handleCopy('seal', sealModalStamp)}>
+                  {copiedKey === 'seal' ? <Check size={13} /> : <Copy size={13} />}
+                  {copiedKey === 'seal' ? 'Copied' : 'Copy Seal'}
+                </button>
+                <button className="btn btn-sm" onClick={() => setSealModalStamp(null)} aria-label="Close modal">
+                  <X size={14} />
+                </button>
+              </div>
             </div>
             <pre className="code-block" style={{ fontSize: 12 }}>
               {sealModalStamp}

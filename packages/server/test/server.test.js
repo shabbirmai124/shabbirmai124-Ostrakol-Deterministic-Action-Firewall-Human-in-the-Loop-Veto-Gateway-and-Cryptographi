@@ -129,6 +129,28 @@ test('OstrakonGateServer enforces remote Ostrakon pause/approve/veto, replay, an
     const verifyAfterRes = await fetch(`${url}/api/colophon/verify`);
     assert.equal((await verifyAfterRes.json()).valid, true);
 
+    // Verify HTTP security response headers are enforced
+    assert.equal(verifyAfterRes.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(verifyAfterRes.headers.get('referrer-policy'), 'strict-origin-when-cross-origin');
+    assert.equal(verifyAfterRes.headers.get('cross-origin-resource-policy'), 'same-origin');
+    assert.ok(verifyAfterRes.headers.get('content-security-policy')?.includes("object-src 'none'"));
+
+    // Verify atomic terminal transition returns 409 Conflict instead of overwriting history
+    const conflictRes = await fetch(`${url}/api/shards/${pendingShard.id}/verdict`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ verdict: 'vetoed', reviewer: 'attacker@example', reason: 'Rewrite attempt' }),
+    });
+    assert.equal(conflictRes.status, 409);
+
+    // Verify oversized JSON payloads are rejected with 413 Payload Too Large
+    const oversizedRes = await fetch(`${url}/api/gate/propose`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ tool: 'metrics.read', args: { pad: 'x'.repeat(1_100_000) } }),
+    });
+    assert.equal(oversizedRes.status, 413);
+
     client.close();
   } finally {
     await server.stop();
