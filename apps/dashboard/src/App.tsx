@@ -519,68 +519,70 @@ export function App() {
             </div>
           )}
 
-          {tab === 'gate' && (
-            <OstrakonGateView
-              shards={shards}
-              health={health}
-              onVerdict={handleVerdict}
-              onLaunchDemo={handleLaunchDemo}
-              onProposeTool={handleProposeTool}
-              onNavigateTab={setTab}
-              demoRunning={demoRunning}
-            />
-          )}
-          {tab === 'analytics' && (
-            <AnalyticsView
-              entries={entries}
-              shards={shards}
-              policy={activePolicy}
-              onInspectInColophon={(filterQuery) => navigateWithFilter('colophon', { colophonFilter: filterQuery })}
-            />
-          )}
-          {tab === 'colophon' && (
-            <ColophonChainView
-              entries={entries}
-              verification={verification}
-              onVerify={handleVerify}
-              onSeal={handleSeal}
-              onSimulateTamper={handleSimulateTamper}
-              initialSearch={colophonJumpFilter}
-              onConsumeInitialSearch={consumeColophonJumpFilter}
-            />
-          )}
-          {tab === 'replay' && (
-            <ReplayView
-              activeYaml={rawYaml}
-              defaultYaml={defaultYaml}
-              strictYaml={strictYaml}
-              entriesCount={entries.length}
-              onRunReplay={handleRunReplay}
-              onActivatePolicy={handleActivatePolicy}
-              incomingDraftYaml={replayDraftYaml}
-              onConsumeIncomingDraft={consumeReplayDraft}
-            />
-          )}
-          {tab === 'rl' && (
-            <RlStudioView
-              entries={entries}
-              shards={shards}
-              policy={activePolicy}
-              activeYaml={rawYaml}
-              onSendDraftToReplay={handleSendDraftToReplay}
-            />
-          )}
-          {tab === 'compliance' && (
-            <ComplianceView
-              entries={entries}
-              shards={shards}
-              policy={activePolicy}
-              verification={verification}
-              onSeal={handleSeal}
-            />
-          )}
-          {tab === 'security' && <SecurityCenterView onProposeTool={handleProposeTool} />}
-          {tab === 'rules' && <RulesSdkView policy={activePolicy} rawYaml={rawYaml} />}
+          <div key={tab} className="view-stage">
+            {tab === 'gate' && (
+              <OstrakonGateView
+                shards={shards}
+                health={health}
+                onVerdict={handleVerdict}
+                onLaunchDemo={handleLaunchDemo}
+                onProposeTool={handleProposeTool}
+                onNavigateTab={setTab}
+                demoRunning={demoRunning}
+              />
+            )}
+            {tab === 'analytics' && (
+              <AnalyticsView
+                entries={entries}
+                shards={shards}
+                policy={activePolicy}
+                onInspectInColophon={(filterQuery) => navigateWithFilter('colophon', { colophonFilter: filterQuery })}
+              />
+            )}
+            {tab === 'colophon' && (
+              <ColophonChainView
+                entries={entries}
+                verification={verification}
+                onVerify={handleVerify}
+                onSeal={handleSeal}
+                onSimulateTamper={handleSimulateTamper}
+                initialSearch={colophonJumpFilter}
+                onConsumeInitialSearch={consumeColophonJumpFilter}
+              />
+            )}
+            {tab === 'replay' && (
+              <ReplayView
+                activeYaml={rawYaml}
+                defaultYaml={defaultYaml}
+                strictYaml={strictYaml}
+                entriesCount={entries.length}
+                onRunReplay={handleRunReplay}
+                onActivatePolicy={handleActivatePolicy}
+                incomingDraftYaml={replayDraftYaml}
+                onConsumeIncomingDraft={consumeReplayDraft}
+              />
+            )}
+            {tab === 'rl' && (
+              <RlStudioView
+                entries={entries}
+                shards={shards}
+                policy={activePolicy}
+                activeYaml={rawYaml}
+                onSendDraftToReplay={handleSendDraftToReplay}
+              />
+            )}
+            {tab === 'compliance' && (
+              <ComplianceView
+                entries={entries}
+                shards={shards}
+                policy={activePolicy}
+                verification={verification}
+                onSeal={handleSeal}
+              />
+            )}
+            {tab === 'security' && <SecurityCenterView onProposeTool={handleProposeTool} />}
+            {tab === 'rules' && <RulesSdkView policy={activePolicy} rawYaml={rawYaml} />}
+          </div>
         </main>
       </div>
 

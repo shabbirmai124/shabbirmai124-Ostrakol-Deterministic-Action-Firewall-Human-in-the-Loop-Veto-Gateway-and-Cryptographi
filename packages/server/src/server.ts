@@ -235,11 +235,29 @@ export class OstrakonGateServer {
     await Promise.allSettled([...this.activeSimulations]);
 
     await new Promise<void>((resolveClose) => {
+      let finished = false;
+      const finish = () => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(forceTimer);
+        this.ledger.close();
+        resolveClose();
+      };
+      const forceTimer = setTimeout(finish, 2000);
+      forceTimer.unref();
+
+      for (const client of this.wss.clients) {
+        try {
+          client.terminate();
+        } catch {
+          // Ignore socket already closed
+        }
+      }
       this.wss.close(() => {
-        this.httpServer.close(() => {
-          this.ledger.close();
-          resolveClose();
-        });
+        this.httpServer.close(() => finish());
+        if (typeof this.httpServer.closeAllConnections === 'function') {
+          this.httpServer.closeAllConnections();
+        }
       });
     });
   }

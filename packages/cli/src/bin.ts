@@ -65,8 +65,11 @@ async function runServe(flags: Record<string, string | boolean>): Promise<number
   console.log(`\nPress Ctrl+C to shut down gracefully.\n`);
 
   await new Promise<void>((resolveStop) => {
+    let stopping = false;
     const shutdown = () => {
-      void server.stop().then(() => resolveStop());
+      if (stopping) return;
+      stopping = true;
+      void server.stop().finally(() => resolveStop());
     };
     process.on('SIGINT', shutdown);
     process.on('SIGTERM', shutdown);
