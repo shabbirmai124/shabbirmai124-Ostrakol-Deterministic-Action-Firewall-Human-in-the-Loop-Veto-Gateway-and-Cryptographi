@@ -145,6 +145,9 @@ export class OstrakonGateServer {
     this.httpServer = createServer((req, res) => {
       void this.handleRequest(req, res);
     });
+    this.httpServer.on('clientError', (_err, socket) => {
+      if (socket.writable) socket.end('HTTP/1.1 400 Bad Request\r\n\r\n');
+    });
     this.wss = new WebSocketServer({ server: this.httpServer, path: '/ws' });
     this.wss.on('connection', (socket) => {
       this.sendWs(socket, 'connected', {
@@ -684,8 +687,7 @@ export class OstrakonGateServer {
     try {
       const originUrl = new URL(origin);
       const reqHost = (req.headers['x-forwarded-host'] as string | undefined)?.split(',')[0]?.trim() || req.headers.host || '';
-      const isLoopback = originUrl.hostname === '127.0.0.1' || originUrl.hostname === 'localhost';
-      if (originUrl.host === reqHost || isLoopback) {
+      if (reqHost && originUrl.host === reqHost) {
         res.setHeader('Access-Control-Allow-Origin', origin);
         res.setHeader('Vary', 'Origin');
         res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
@@ -727,7 +729,12 @@ export class OstrakonGateServer {
       return;
     }
 
-    const reqUrl = new URL(req.url ?? '/', `http://${req.headers.host ?? '127.0.0.1'}`);
+    let reqUrl: URL;
+    try {
+      reqUrl = new URL(req.url ?? '/', 'http://127.0.0.1');
+    } catch {
+      return this.json(res, 400, { error: 'Malformed request URL' });
+    }
     const pathname = reqUrl.pathname;
 
     if (pathname.startsWith('/api/') && req.method === 'POST') {
@@ -786,7 +793,10 @@ export class OstrakonGateServer {
       const waitMatch = /^\/api\/shards\/([^/]+)\/wait$/.exec(pathname);
       if (waitMatch && req.method === 'GET') {
         const id = decodeURIComponent(waitMatch[1]!);
-        const timeoutMs = Number(reqUrl.searchParams.get('timeoutMs') ?? '0') || undefined;
+        const rawTimeout = Number(reqUrl.searchParams.get('timeoutMs') ?? '0');
+        const timeoutMs = Number.isFinite(rawTimeout) && rawTimeout > 0
+          ? Math.min(300_000, Math.floor(rawTimeout))
+          : undefined;
         const resolved = await this.waitForShard(id, timeoutMs);
         if (!resolved) return this.json(res, 404, { error: 'Shard not found' });
         return this.json(res, 200, resolved);

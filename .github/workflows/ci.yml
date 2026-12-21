@@ -79,9 +79,9 @@ jobs:
           GATEWAY_DATABASE_PASSWORD=${GW_DB_PASS}
           MIGRATION_DATABASE_URL=postgresql://ostrakol:${PG_PASS}@db:5432/ostrakol
           GATEWAY_DATABASE_URL=postgresql://ostrakol_gateway:${GW_DB_PASS}@db:5432/ostrakol
-          AGENT_KEYS={"ci-agent":"${AGENT_KEY}"}
-          REVIEWER_KEYS={"ci-reviewer":"${REVIEWER_KEY}"}
-          ADMIN_KEYS={"ci-admin":"${ADMIN_KEY}"}
+          AGENT_KEYS='{"ci-agent":"${AGENT_KEY}"}'
+          REVIEWER_KEYS='{"ci-reviewer":"${REVIEWER_KEY}"}'
+          ADMIN_KEYS='{"ci-admin":"${ADMIN_KEY}"}'
           WEB_REVIEWER_KEY=${REVIEWER_KEY}
           WEB_ADMIN_KEY=${ADMIN_KEY}
           INSPECTOR_TOKEN=${INSPECTOR_TOK}

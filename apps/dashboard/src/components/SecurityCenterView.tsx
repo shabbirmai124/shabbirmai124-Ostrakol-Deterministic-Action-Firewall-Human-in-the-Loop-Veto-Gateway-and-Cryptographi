@@ -115,8 +115,12 @@ function passesLuhn(digits: string): boolean {
 const SECRET_RULES: Array<{ label: string; regex: RegExp; replacement: string }> = [
   { label: 'Private Key Block', regex: /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, replacement: '[REDACTED_PRIVATE_KEY]' },
   { label: 'API Secret Key (sk-...)', regex: /\bsk-[A-Za-z0-9_-]{16,}\b/g, replacement: '[REDACTED_API_KEY]' },
-  { label: 'GitHub Token (ghp_...)', regex: /\bghp_[A-Za-z0-9]{20,}\b/g, replacement: '[REDACTED_GH_TOKEN]' },
+  { label: 'Stripe Live Key (sk_live_/rk_live_)', regex: /\b(?:sk|rk)_live_[0-9A-Za-z]{16,}\b/g, replacement: '[REDACTED_STRIPE_KEY]' },
+  { label: 'GitHub Token (ghp_/github_pat_)', regex: /\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,})\b/g, replacement: '[REDACTED_GH_TOKEN]' },
   { label: 'AWS Access Key (AKIA...)', regex: /\bAKIA[0-9A-Z]{16}\b/g, replacement: '[REDACTED_AWS_KEY]' },
+  { label: 'Google API Key (AIza...)', regex: /\bAIza[0-9A-Za-z_-]{35}\b/g, replacement: '[REDACTED_GOOGLE_KEY]' },
+  { label: 'GitLab Token (glpat-...)', regex: /\bglpat-[A-Za-z0-9_-]{20,}\b/g, replacement: '[REDACTED_GITLAB_TOKEN]' },
+  { label: 'Slack Token (xox...-)', regex: /\bxox[baprs]-[0-9A-Za-z-]{10,}\b/g, replacement: '[REDACTED_SLACK_TOKEN]' },
   { label: 'Bearer Token', regex: /\bBearer\s+[A-Za-z0-9._\-]{16,}\b/g, replacement: 'Bearer [REDACTED_TOKEN]' },
 ];
 

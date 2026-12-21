@@ -189,6 +189,8 @@ class OstrakolClient:
         return output
 
     def _report_status(self, action_id: str, status: str) -> None:
+        if not action_id or any(ch not in "0123456789abcdefABCDEF-" for ch in action_id):
+            raise OstrakolVetoError(None, "INVALID_RESPONSE", None, "Invalid action ID")
         self._request(
             "POST",
             f"/v1/approvals/{action_id}/status",

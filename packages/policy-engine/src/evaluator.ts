@@ -166,9 +166,17 @@ export function extractCostMicros(
   if (!lookup.exists) return 0;
   if (typeof lookup.value === 'number' && Number.isFinite(lookup.value) && lookup.value > 0) {
     if (targetField.endsWith('_micros')) {
-      return Math.round(lookup.value);
+      return Number.isSafeInteger(lookup.value) ? lookup.value : Number.MAX_SAFE_INTEGER;
     }
-    return Math.round(lookup.value * unitScale);
+    const decimal = lookup.value.toString();
+    if (/^(?:0|[1-9]\d*)(?:\.\d+)?$/.test(decimal) && Number.isSafeInteger(unitScale) && unitScale > 0) {
+      const [whole = '0', fraction = ''] = decimal.split('.');
+      const precision = 10n ** BigInt(fraction.length);
+      const scaled = (BigInt(whole) * precision + BigInt(fraction || '0')) * BigInt(unitScale);
+      const micros = (scaled + precision / 2n) / precision;
+      return micros > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(micros);
+    }
+    return Number.MAX_SAFE_INTEGER;
   }
   return 0;
 }
@@ -458,14 +466,17 @@ export function evaluatePolicy(
 
   const callMicros = extractCostMicros(context.args);
   const projectedSpend = currentSpend + callMicros;
+  const spendOverflow = !Number.isSafeInteger(projectedSpend) || projectedSpend < currentSpend;
 
-  if (policy.max_session_micros !== undefined && projectedSpend > policy.max_session_micros) {
+  if (spendOverflow || (policy.max_session_micros !== undefined && projectedSpend > policy.max_session_micros)) {
     return {
       decision: 'veto',
       matchedRuleId: 'ostrakon-session-budget-cap',
       matchedRuleIds: ['ostrakon-session-budget-cap'],
       severity: 'critical',
-      reason: `Cumulative session spend (${projectedSpend} micro-units) exceeds hard cap (${policy.max_session_micros} micro-units)`,
+      reason: spendOverflow
+        ? 'Projected session spend exceeded safe integer range; failed closed'
+        : `Cumulative session spend (${projectedSpend} micro-units) exceeds hard cap (${policy.max_session_micros} micro-units)`,
       policyName: policy.name,
       policyHash: policy.policyHash,
       timeoutMs: policy.timeout_ms,

@@ -401,6 +401,7 @@ export class OstrakolClient {
       };
     } catch (err) {
       const durationMs = Date.now() - startedAt;
+      const sanitizedError = redactSecrets(err instanceof Error ? err.message : String(err), this.policy);
       await this.appendLedgerEntry({
         runId,
         eventType: 'tool.executed',
@@ -410,7 +411,7 @@ export class OstrakolClient {
           tool: opts.tool,
           ok: false,
           durationMs,
-          error: err instanceof Error ? err.message : String(err),
+          error: sanitizedError,
         },
       });
       throw err;

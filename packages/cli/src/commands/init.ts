@@ -11,7 +11,7 @@ export async function runInit(parsed: ParsedArgs): Promise<number> {
   const ostrakolDir = join(targetDir, '.ostrakol');
   const keysDir = join(ostrakolDir, 'keys');
 
-  mkdirSync(keysDir, { recursive: true });
+  mkdirSync(keysDir, { recursive: true, mode: 0o700 });
 
   const defaultPolicyPath = join(targetDir, 'ostrakol.yaml');
   const strictPolicyPath = join(targetDir, 'strict.yaml');
