@@ -18,19 +18,32 @@ MAX_BODY = 64 * 1024
 BLOCKED_NODE_NAMES = {
     "Drop",
     "Alter",
+    "Create",
     "TruncateTable",
     "Delete",
     "Update",
     "Insert",
     "Grant",
+    "Revoke",
     "Command",
     "Copy",
+    "Set",
+    "Execute",
+    "Prepare",
 }
 BLOCKED_FUNCTIONS = {
     "LOAD_FILE",
     "INTO_OUTFILE",
     "PG_READ_FILE",
+    "PG_READ_BINARY_FILE",
     "PG_WRITE_FILE",
+    "PG_LS_DIR",
+    "PG_STAT_FILE",
+    "PG_EXECUTE_SERVER_PROGRAM",
+    "LO_IMPORT",
+    "LO_EXPORT",
+    "LO_GET",
+    "QUERY_TO_XML",
     "DBLINK",
     "PG_SLEEP",
 }
@@ -73,7 +86,7 @@ def _public_address(address: str) -> bool:
 
 
 def inspect_url(value: str, allowed_domains: set[str]) -> dict[str, object]:
-    if not value or len(value) > 4096:
+    if not value or len(value) > 4096 or any(ord(ch) < 33 or ord(ch) == 127 for ch in value):
         return {"allowed": False, "reason": "empty_or_oversized_url"}
     try:
         parsed = urlsplit(value)
@@ -124,7 +137,8 @@ class Handler(BaseHTTPRequestHandler):
         return
 
     def do_GET(self) -> None:
-        if self.path == "/health":
+        path = self.path.split("?", 1)[0]
+        if path == "/health":
             self._send(200, {"status": "healthy"})
         else:
             self._send(404, {"error": "not_found"})
@@ -144,14 +158,15 @@ class Handler(BaseHTTPRequestHandler):
             if not isinstance(data, dict) or _json_depth(data) > 24:
                 self._send(400, {"error": "invalid_json_body"})
                 return
-            if self.path == "/inspect/sql" and isinstance(data.get("query"), str):
+            path = self.path.split("?", 1)[0]
+            if path == "/inspect/sql" and isinstance(data.get("query"), str):
                 tables = self.table_allowlist or None
                 self._send(200, inspect_sql(data["query"], tables))
                 return
-            if self.path == "/inspect/url" and isinstance(data.get("url"), str):
+            if path == "/inspect/url" and isinstance(data.get("url"), str):
                 self._send(200, inspect_url(data["url"], self.domain_allowlist))
                 return
-            if self.path == "/inspect/mcp":
+            if path == "/inspect/mcp":
                 metadata = data.get("metadata")
                 body = data.get("body")
                 if isinstance(metadata, dict) and isinstance(body, dict):
@@ -167,6 +182,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("content-type", "application/json")
         self.send_header("content-length", str(len(encoded)))
         self.send_header("x-content-type-options", "nosniff")
+        self.send_header("referrer-policy", "no-referrer")
+        self.send_header("cache-control", "no-store")
         self.end_headers()
         self.wfile.write(encoded)
 

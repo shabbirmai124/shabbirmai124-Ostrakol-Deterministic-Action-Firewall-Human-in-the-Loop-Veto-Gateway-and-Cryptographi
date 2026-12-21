@@ -26,30 +26,40 @@ const toast = (message: string, failed = false): void => {
 const pretty = (value: unknown): string => JSON.stringify(value, null, 2);
 let currentApproval: Approval | null = null;
 
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, className?: string, text?: string): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
 function renderAction(action: Action): HTMLElement {
-  const row = document.createElement('article');
-  row.className = 'action-row';
+  const row = el('article', 'action-row');
   const badgeClass = action.verdict === 'ALLOW' ? 'pill-allow' : action.verdict === 'DENY' ? 'pill-deny' : 'pill-pending';
-  row.innerHTML = `<div class="action-main"><div><b class="tool-name"></b><span class="pill ${badgeClass}"></span></div><small class="action-id"></small></div><div class="action-detail"><code class="action-args"></code><span class="action-time"></span></div>`;
-  row.querySelector('.tool-name')!.textContent = action.tool_name;
-  row.querySelector('.pill')!.textContent = action.status;
-  row.querySelector('.action-id')!.textContent = `${action.id} · ${action.session_id}`;
-  row.querySelector('.action-args')!.textContent = pretty(action.sanitized_args);
-  row.querySelector('.action-time')!.textContent = new Date(action.created_at).toLocaleString();
+  const main = el('div', 'action-main');
+  const heading = el('div');
+  heading.append(el('b', 'tool-name', action.tool_name), el('span', `pill ${badgeClass}`, action.status));
+  main.append(heading, el('small', 'action-id', `${action.id} · ${action.session_id}`));
+  const detail = el('div', 'action-detail');
+  detail.append(el('code', 'action-args', pretty(action.sanitized_args)), el('span', 'action-time', new Date(action.created_at).toLocaleString()));
+  row.append(main, detail);
   return row;
 }
 function renderApproval(item: Approval): HTMLElement {
-  const card = document.createElement('article');
-  card.className = 'approval-card';
-  const head = document.createElement('div'); head.className = 'approval-head';
-  const title = document.createElement('div'); title.innerHTML = '<p class="eyebrow">PAUSED AGENT ACTION</p><h3></h3><small></small>';
-  title.querySelector('h3')!.textContent = item.tool_name;
-  title.querySelector('small')!.textContent = `${item.id} · ${new Date(item.created_at).toLocaleString()}`;
-  const pill = document.createElement('span'); pill.className = 'pill pill-pending'; pill.textContent = 'PENDING'; head.append(title, pill);
-  const reason = document.createElement('p'); reason.className = 'review-reason'; reason.textContent = item.reason;
-  const warning = document.createElement('p'); warning.className = 'redaction-note'; warning.textContent = item.redacted_paths.length ? `Sensitive data redacted in: ${item.redacted_paths.join(', ')}` : 'Arguments shown are sanitized before storage.';
-  const pre = document.createElement('pre'); pre.textContent = pretty(item.sanitized_args);
-  const edit = document.createElement('button'); edit.className = 'button button-primary'; edit.textContent = 'Inspect and resolve'; edit.addEventListener('click', () => openReview(item));
+  const card = el('article', 'approval-card');
+  const head = el('div', 'approval-head');
+  const title = el('div');
+  title.append(
+    el('p', 'eyebrow', 'PAUSED AGENT ACTION'),
+    el('h3', undefined, item.tool_name),
+    el('small', undefined, `${item.id} · ${new Date(item.created_at).toLocaleString()}`),
+  );
+  head.append(title, el('span', 'pill pill-pending', 'PENDING'));
+  const reason = el('p', 'review-reason', item.reason);
+  const warning = el('p', 'redaction-note', item.redacted_paths.length ? `Sensitive data redacted in: ${item.redacted_paths.join(', ')}` : 'Arguments shown are sanitized before storage.');
+  const pre = el('pre', undefined, pretty(item.sanitized_args));
+  const edit = el('button', 'button button-primary', 'Inspect and resolve');
+  edit.addEventListener('click', () => openReview(item));
   card.append(head, reason, warning, pre, edit);
   return card;
 }
@@ -61,10 +71,10 @@ async function refresh(): Promise<void> {
   byId('metric-total').textContent = String(actions.metrics.total);
   byId('metric-pending').textContent = String(actions.metrics.pending);
   byId('metric-denied').textContent = String(actions.metrics.denied);
-  const actionList = byId('actions'); actionList.replaceChildren(...actions.items.map(renderAction));
-  if (!actions.items.length) actionList.innerHTML = '<div class="empty">No actions recorded yet.</div>';
-  const approvalList = byId('approval-list'); approvalList.replaceChildren(...approvals.items.map(renderApproval));
-  if (!approvals.items.length) approvalList.innerHTML = '<div class="empty">No pending approvals. New requests appear here automatically.</div>';
+  const actionList = byId('actions');
+  actionList.replaceChildren(...(actions.items.length ? actions.items.map(renderAction) : [el('div', 'empty', 'No actions recorded yet.')]));
+  const approvalList = byId('approval-list');
+  approvalList.replaceChildren(...(approvals.items.length ? approvals.items.map(renderApproval) : [el('div', 'empty', 'No pending approvals. New requests appear here automatically.')]));
   byId('event-count').textContent = `${actions.items.length} recent events`;
   byId('connection-label').textContent = 'Gateway connected';
 }
@@ -99,7 +109,12 @@ async function compareReplay(): Promise<void> {
     const report = await api<{ compared: number; diffs: Array<{ traceId: string; toolName: string; oldVerdict: string; newVerdict: string; oldRuleId: string | null; newRuleId: string | null }> }>('/v1/replay', { method: 'POST', body: JSON.stringify({ yaml: byId<HTMLTextAreaElement>('policy-yaml').value }) });
     const container = byId('replay-results'); container.className = 'result-box';
     if (!report.diffs.length) { container.textContent = `No decisions would change across ${report.compared} recorded actions.`; return; }
-    const table = document.createElement('table'); table.innerHTML = '<thead><tr><th>Trace</th><th>Tool</th><th>Old verdict</th><th>Draft verdict</th><th>Rule change</th></tr></thead>';
+    const table = document.createElement('table');
+    const thead = document.createElement('thead');
+    const headerRow = document.createElement('tr');
+    for (const label of ['Trace', 'Tool', 'Old verdict', 'Draft verdict', 'Rule change']) headerRow.append(el('th', undefined, label));
+    thead.append(headerRow);
+    table.append(thead);
     const body = document.createElement('tbody');
     for (const diff of report.diffs) {
       const tr = document.createElement('tr');

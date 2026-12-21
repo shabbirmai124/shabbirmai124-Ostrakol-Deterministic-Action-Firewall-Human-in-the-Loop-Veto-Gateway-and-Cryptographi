@@ -61,3 +61,15 @@ def test_mcp_consistent_request_allowed() -> None:
         {"tool": "docs.read", "trace_id": "trace-a"},
     )
     assert result["allowed"] is True
+
+
+def test_mcp_rejects_nested_prototype_key() -> None:
+    assert inspect_mcp({"tool": "docs.read"}, {"tool": "docs.read", "args": {"prototype": {}}})["allowed"] is False
+
+
+def test_sql_rejects_dangerous_postgres_function() -> None:
+    assert inspect_sql("SELECT pg_ls_dir('/')")["allowed"] is False
+
+
+def test_url_rejects_control_characters() -> None:
+    assert inspect_url("https://example.com/\r\nX-Injected: 1", {"example.com"})["allowed"] is False

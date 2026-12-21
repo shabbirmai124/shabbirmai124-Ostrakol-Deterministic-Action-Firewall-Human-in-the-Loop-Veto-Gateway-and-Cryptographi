@@ -65,6 +65,21 @@ function mapDecision(decision: PolicyAction): 'ALLOW' | 'DENY' | 'REQUIRE_APPROV
 type Waiter = { resolve: (value: { status: string; args: unknown; reviewerNote: string | null }) => void; timer: NodeJS.Timeout };
 const waiters = new Map<string, Waiter>();
 const listeners = new Set<ServerResponse>();
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const auditDemoHits = new Map<string, number[]>();
+function allowAuditDemo(req: IncomingMessage): boolean {
+  const origin = req.headers['x-forwarded-for']?.toString().split(',')[0]?.trim() ?? req.socket.remoteAddress ?? 'unknown';
+  const key = createHash('sha256').update(origin).digest('hex');
+  const now = Date.now();
+  const recent = (auditDemoHits.get(key) ?? []).filter((ts) => ts > now - 60_000);
+  if (recent.length >= 30) return false;
+  recent.push(now);
+  auditDemoHits.set(key, recent);
+  if (auditDemoHits.size > 1024) {
+    for (const [k, v] of auditDemoHits) if (!v.some((ts) => ts > now - 60_000)) auditDemoHits.delete(k);
+  }
+  return true;
+}
 function createMockPool(): pg.Pool {
   const mockClient = {
     query: async () => ({ rows: [], rowCount: 0 }),
@@ -193,6 +208,8 @@ const server = createServer(async (req, res) => {
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('x-frame-options', 'DENY');
   res.setHeader('referrer-policy', 'no-referrer');
+  res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=()');
+  res.setHeader('cross-origin-resource-policy', 'same-origin');
   res.setHeader('content-security-policy', "default-src 'none'; frame-ancestors 'none'");
   const url = new URL(req.url ?? '/', 'http://localhost');
   try {
@@ -220,7 +237,7 @@ const server = createServer(async (req, res) => {
       send(res, 201, { sessionId: created.rows[0].id, status: created.rows[0].status, createdAt: created.rows[0].created_at });
       return;
     }
-    const haltMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f-]+)\/halt$/i);
+    const haltMatch = url.pathname.match(/^\/v1\/sessions\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/halt$/i);
     if (req.method === 'POST' && haltMatch) {
       const reviewer = auth(req, REVIEWER_KEYS) ?? auth(req, ADMIN_KEYS);
       if (!reviewer) { send(res, 401, { error: 'unauthorized' }); return; }
@@ -247,7 +264,7 @@ const server = createServer(async (req, res) => {
       const sessionId = safeString(body.sessionId, 64); const toolName = safeString(body.toolName, 256); const idempotencyKey = safeString(req.headers['idempotency-key'], 256); const traceId = safeString(req.headers['x-trace-id'], 128);
       const timestamp = safeString(req.headers['x-ostrakol-timestamp'], 32); const signature = safeString(req.headers['x-ostrakol-signature'], 128);
       const args = body.args;
-      if (!sessionId || !toolName || !idempotencyKey || !traceId || typeof args !== 'object' || args === null || Array.isArray(args) || !timestamp || !signature) { send(res, 400, { error: 'invalid_intercept' }); return; }
+      if (!sessionId || !UUID_PATTERN.test(sessionId) || !toolName || !idempotencyKey || !traceId || typeof args !== 'object' || args === null || Array.isArray(args) || !timestamp || !signature) { send(res, 400, { error: 'invalid_intercept' }); return; }
       const epoch = Number(timestamp);
       if (!Number.isSafeInteger(epoch) || Math.abs(Date.now() - epoch) > 60_000) { send(res, 401, { error: 'stale_timestamp' }); return; }
       const expected = sign(AGENT_KEYS.get(agentId)!, timestamp, body);
@@ -323,7 +340,7 @@ const server = createServer(async (req, res) => {
       const result = await pool!.query("SELECT id,session_id,tool_name,sanitized_args,redacted_paths,verdict,matched_rule_id,reason,created_at FROM action_requests WHERE status='PENDING' ORDER BY created_at,id LIMIT 200");
       send(res, 200, { items: result.rows }); return;
     }
-    const resolveMatch = url.pathname.match(/^\/v1\/approvals\/([0-9a-f-]+)\/resolve$/i);
+    const resolveMatch = url.pathname.match(/^\/v1\/approvals\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/resolve$/i);
     if (req.method === 'POST' && resolveMatch) {
       const reviewer = auth(req, REVIEWER_KEYS) ?? auth(req, ADMIN_KEYS);
       if (!reviewer) { send(res, 401, { error: 'unauthorized' }); return; }
@@ -344,7 +361,7 @@ const server = createServer(async (req, res) => {
       if (!ok) { send(res, 409, { error: 'illegal_transition' }); return; }
       send(res, 200, { actionId: resolveMatch[1], status: target }); return;
     }
-    const statusMatch = url.pathname.match(/^\/v1\/approvals\/([0-9a-f-]+)\/status$/i);
+    const statusMatch = url.pathname.match(/^\/v1\/approvals\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\/status$/i);
     if (req.method === 'POST' && statusMatch) {
       const agentId = auth(req, AGENT_KEYS); if (!agentId) { send(res, 401, { error: 'unauthorized' }); return; }
       const key = safeString(req.headers['idempotency-key'], 256); if (!key) { send(res, 400, { error: 'idempotency_key_required' }); return; }
@@ -406,7 +423,9 @@ const server = createServer(async (req, res) => {
       send(res, 200, { policyHash: draft.policyHash, compared: rows.rowCount ?? 0, changed: diffs.length, diffs }); return;
     }
     if (req.method === 'GET' && url.pathname === '/v1/audit/verify') {
-      if (url.searchParams.get('demo') !== '1' && !auth(req, REVIEWER_KEYS) && !auth(req, ADMIN_KEYS)) { send(res, 401, { error: 'unauthorized' }); return; }
+      const isDemoAudit = url.searchParams.get('demo') === '1';
+      if (!isDemoAudit && !auth(req, REVIEWER_KEYS) && !auth(req, ADMIN_KEYS)) { send(res, 401, { error: 'unauthorized' }); return; }
+      if (isDemoAudit && !allowAuditDemo(req)) { send(res, 429, { error: 'rate_limited' }); return; }
       const rows = await pool!.query('SELECT sequence_id,action_request_id,event_type,canonical_payload,timestamp_ms,prev_hash,curr_hash FROM audit_logs ORDER BY sequence_id');
       let previous = '0'.repeat(64); let broken: number | null = null; let reason = '';
       for (const value of rows.rows) {
@@ -469,8 +488,8 @@ const server = createServer(async (req, res) => {
         waiters.set(actionId, { resolve: resolvePromise, timer });
       });
       if (outcome.status === 'APPROVED' || outcome.status === 'MODIFIED') {
-        await transitionAction(actionId, [outcome.status], 'EXECUTED', { agentId: 'sandbox-demo', idempotencyKey: randomUUID(), requestDigest: digest({ demo: actionId, status: 'EXECUTED' }) });
-        send(res, 200, { actionId, sessionId: sandboxId, verdict: 'ALLOW', status: outcome.status, sanitizedArgs: outcome.args, simulated: true }); return;
+        const executed = await transitionAction(actionId, [outcome.status], 'EXECUTED', { agentId: 'sandbox-demo', idempotencyKey: randomUUID(), requestDigest: digest({ demo: actionId, status: 'EXECUTED' }) });
+        send(res, 200, { actionId, sessionId: sandboxId, verdict: 'ALLOW', status: executed ? 'EXECUTED' : outcome.status, sanitizedArgs: outcome.args, simulated: true }); return;
       }
       send(res, 200, { actionId, sessionId: sandboxId, verdict: 'DENY', status: outcome.status, sanitizedArgs: sanitized, simulated: true }); return;
     }

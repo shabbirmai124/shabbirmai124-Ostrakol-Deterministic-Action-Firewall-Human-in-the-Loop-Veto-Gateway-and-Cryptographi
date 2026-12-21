@@ -39,7 +39,7 @@ export async function runMcpProxy(parsed: ParsedArgs): Promise<number> {
 
   const child = spawn(cmd, args, {
     stdio: ['pipe', 'pipe', 'inherit'],
-    shell: process.platform === 'win32',
+    shell: false,
   });
 
   const pendingForward = new Map<string | number, { resolve: (msg: JsonRpcMessage) => void; reject: (err: Error) => void }>();

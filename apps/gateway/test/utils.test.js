@@ -103,3 +103,17 @@ test('credential maps reject non-object JSON', () => {
   assert.throws(() => parseKeyMap('["secret"]'), /JSON object/);
   assert.equal(parseKeyMap(undefined).size, 0);
 });
+
+test('scrub redacts GitHub tokens, Bearer headers, and PEM private keys', () => {
+  const samplePem = ['-----BEGIN', ' PRIVATE KEY-----', '\nabc\n', '-----END', ' PRIVATE KEY-----'].join('');
+  const scrubbed = scrub({
+    gh: ['ghp_', 'a'.repeat(24)].join(''),
+    auth: `Bearer ${'b'.repeat(24)}`,
+    pem: samplePem,
+    protoCheck: { ['__proto__']: { polluted: true }, safe: 'ok' },
+  });
+  assert.equal(scrubbed.gh, '[REDACTED_SECRET]');
+  assert.equal(scrubbed.auth, 'Bearer [REDACTED_TOKEN]');
+  assert.equal(scrubbed.pem, '[REDACTED_PRIVATE_KEY]');
+  assert.equal(canonical({ a: 1, constructor: { bad: true } }), '{"a":1}');
+});

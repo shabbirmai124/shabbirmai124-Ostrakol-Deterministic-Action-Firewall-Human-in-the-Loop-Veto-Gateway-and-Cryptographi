@@ -7,9 +7,14 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   node:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -20,15 +25,22 @@ jobs:
       - run: npm run build
       - run: npm test
       - run: npm audit --audit-level=high
+      - name: Verify no secret files are tracked
+        run: |
+          if git ls-files | grep -E '(^|/)\.env($|\.)|(\.pem|\.key|\.p12|\.pfx|id_rsa|id_ed25519)$' | grep -vE '(^|/)\.env\.example$'; then
+            echo 'Potential tracked secret or key file found.'
+            exit 1
+          fi
       - name: Scan tracked files for likely credentials
         run: |
-          if git grep -n -I -E '(AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|sk-[A-Za-z0-9]{24,}|BEGIN (RSA|OPENSSH|EC) PRIVATE KEY)' -- ':!package-lock.json'; then
+          if git grep -n -I -E '(AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[0-9A-Za-z-]{10,}|(sk|rk)_live_[0-9A-Za-z]{16,}|sk-[A-Za-z0-9_-]{24,}|eyJ[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{10,}|-----BEGIN (RSA |OPENSSH |EC |DSA |ENCRYPTED )?PRIVATE KEY-----)' -- ':!package-lock.json' ':!apps/gateway/test/*' ':!packages/policy-engine/test/*'; then
             echo 'Potential committed credential found.'
             exit 1
           fi
 
   python:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -44,6 +56,7 @@ jobs:
 
   integration:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     needs: [node, python]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
@@ -51,11 +64,48 @@ jobs:
         with:
           node-version: 26
       - run: npm ci
-      - run: cp .env.example .env
-      - run: docker compose up --build -d
+      - name: Generate ephemeral CI environment
+        run: |
+          umask 077
+          PG_PASS="$(openssl rand -hex 24)"
+          GW_DB_PASS="$(openssl rand -hex 24)"
+          AGENT_KEY="$(openssl rand -hex 24)"
+          REVIEWER_KEY="$(openssl rand -hex 24)"
+          ADMIN_KEY="$(openssl rand -hex 24)"
+          INSPECTOR_TOK="$(openssl rand -hex 24)"
+          cat > .env <<EOF
+          POSTGRES_USER=ostrakol
+          POSTGRES_PASSWORD=${PG_PASS}
+          GATEWAY_DATABASE_PASSWORD=${GW_DB_PASS}
+          MIGRATION_DATABASE_URL=postgresql://ostrakol:${PG_PASS}@db:5432/ostrakol
+          GATEWAY_DATABASE_URL=postgresql://ostrakol_gateway:${GW_DB_PASS}@db:5432/ostrakol
+          AGENT_KEYS={"ci-agent":"${AGENT_KEY}"}
+          REVIEWER_KEYS={"ci-reviewer":"${REVIEWER_KEY}"}
+          ADMIN_KEYS={"ci-admin":"${ADMIN_KEY}"}
+          WEB_REVIEWER_KEY=${REVIEWER_KEY}
+          WEB_ADMIN_KEY=${ADMIN_KEY}
+          INSPECTOR_TOKEN=${INSPECTOR_TOK}
+          APPROVAL_TIMEOUT_MS=120000
+          SQL_TABLE_ALLOWLIST=invoices,customers
+          URL_DOMAIN_ALLOWLIST=example.com
+          EOF
+      - run: docker compose config --quiet
+      - run: docker compose up --build -d --wait
+      - name: Wait for web console readiness
+        run: |
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4320/health >/dev/null && curl -fsS http://127.0.0.1:8080/ >/dev/null; then
+              exit 0
+            fi
+            sleep 2
+          done
+          echo 'Services failed to become ready in time.'
+          exit 1
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e --workspace=@ostrakol/web
       - if: always()
         run: docker compose logs --no-color
       - if: always()
         run: docker compose down -v
+      - if: always()
+        run: rm -f .env

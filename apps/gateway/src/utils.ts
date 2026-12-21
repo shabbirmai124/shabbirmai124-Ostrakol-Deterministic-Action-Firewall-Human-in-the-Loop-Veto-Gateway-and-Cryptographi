@@ -24,16 +24,23 @@ export function equalSecret(expected: string | undefined, actual: string | undef
 
 export function jsonDepth(value: unknown, level = 0): number {
   if (level > JSON_DEPTH_LIMIT) return level;
+  let maxDepth = level;
   if (Array.isArray(value)) {
-    return Math.max(level, ...value.map((item) => jsonDepth(item, level + 1)));
+    for (const item of value) {
+      const depth = jsonDepth(item, level + 1);
+      if (depth > maxDepth) maxDepth = depth;
+      if (maxDepth > JSON_DEPTH_LIMIT) return maxDepth;
+    }
+    return maxDepth;
   }
   if (typeof value === 'object' && value !== null) {
-    return Math.max(
-      level,
-      ...Object.values(value).map((item) => jsonDepth(item, level + 1)),
-    );
+    for (const item of Object.values(value)) {
+      const depth = jsonDepth(item, level + 1);
+      if (depth > maxDepth) maxDepth = depth;
+      if (maxDepth > JSON_DEPTH_LIMIT) return maxDepth;
+    }
   }
-  return level;
+  return maxDepth;
 }
 
 export function safeString(value: unknown, max = 256): string | null {
@@ -46,6 +53,7 @@ export function canonical(value: unknown): string {
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
   return `{${Object.keys(value)
+    .filter((key) => key !== '__proto__' && key !== 'constructor' && key !== 'prototype')
     .sort()
     .map(
       (key) =>
@@ -84,6 +92,10 @@ export function scrub(value: unknown): unknown {
   if (typeof value === 'string') {
     return value
       .replace(
+        /-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g,
+        '[REDACTED_PRIVATE_KEY]',
+      )
+      .replace(
         /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi,
         '[REDACTED_EMAIL]',
       )
@@ -91,9 +103,10 @@ export function scrub(value: unknown): unknown {
         luhn(candidate.replace(/\D/g, '')) ? '[REDACTED_CARD]' : candidate,
       )
       .replace(
-        /\b(?:sk-[A-Za-z0-9_-]{16,}|AKIA[A-Z0-9]{16})\b/g,
+        /\b(?:sk-[A-Za-z0-9_-]{16,}|(?:sk|rk)_live_[0-9A-Za-z]{16,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{22,}|glpat-[A-Za-z0-9_-]{20,}|xox[baprs]-[0-9A-Za-z-]{10,})\b/g,
         '[REDACTED_SECRET]',
-      );
+      )
+      .replace(/\bBearer\s+[A-Za-z0-9._\-]{16,}\b/gi, 'Bearer [REDACTED_TOKEN]');
   }
   if (Array.isArray(value)) return value.map(scrub);
   if (typeof value === 'object' && value !== null) {
