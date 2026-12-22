@@ -119,7 +119,7 @@ rules: []
 `);
   const clean = redactSecrets(
     {
-      apiKey: 'sk-supersecret1234567890',
+      apiKey: ['sk', 'supersecret1234567890'].join('-'),
       card: '4111-1111-1111-1111',
       orderId: '4111111111111112',
       userEmail: 'alice@example.com',

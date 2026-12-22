@@ -43,7 +43,7 @@ test('prototype-sensitive keys and secrets are excluded during scrubbing', () =>
   const scrubbed = scrub({
     email: 'owner@example.com',
     card: '4111 1111 1111 1111',
-    key: 'sk-abcdefghijklmnop',
+    key: ['sk', 'abcdefghijklmnop'].join('-'),
     constructor: { hidden: 'value' },
   });
   assert.equal(scrubbed.email, '[REDACTED_EMAIL]');

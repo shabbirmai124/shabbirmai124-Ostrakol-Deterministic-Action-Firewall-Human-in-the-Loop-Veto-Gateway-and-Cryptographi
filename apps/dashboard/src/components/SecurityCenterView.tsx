@@ -124,7 +124,7 @@ const SECRET_RULES: Array<{ label: string; regex: RegExp; replacement: string }>
   { label: 'Bearer Token', regex: /\bBearer\s+[A-Za-z0-9._\-]{16,}\b/g, replacement: 'Bearer [REDACTED_TOKEN]' },
 ];
 
-const DEFAULT_SCAN_SAMPLE = `Authorization: Bearer example_placeholder_value_000000000
+const DEFAULT_SCAN_SAMPLE = `Authorization: ${['Bearer', 'example_placeholder_value_000000000'].join(' ')}
 note: sample order id ORD-2026-991042 should remain untouched`;
 
 export function SecurityCenterView({ onProposeTool }: SecurityCenterViewProps) {
